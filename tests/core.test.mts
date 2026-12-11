@@ -8,7 +8,13 @@ import {
   computeLocationData,
   computeEvVsPetrolSavings,
 } from "../lib/calculations.ts";
-import { toLocalDateInputValue, parseLocalDateInput, formatCurrency } from "../lib/utils.ts";
+import {
+  toLocalDateInputValue,
+  parseLocalDateInput,
+  formatCurrency,
+  sanitizePctInput,
+  sanitizeDecimalInput,
+} from "../lib/utils.ts";
 import { buildChargingCsv, parseChargingCsv } from "../lib/csv.ts";
 import { scooterSchema, sessionSchema } from "../lib/validations.ts";
 import { getCalendarGridDays, groupSessionsByDate, getMonthTotals } from "../lib/calendar.ts";
@@ -241,5 +247,18 @@ describe("calendar utilities", () => {
     assert.equal(decTotals.count, 2);
     assert.equal(decTotals.totalCost, 45);
     assert.equal(decTotals.totalUnits, 3.75);
+  });
+});
+
+describe("numeric input sanitizers", () => {
+  it("preserves empty string instead of snapping to 0 when cleared", () => {
+    assert.equal(sanitizePctInput(""), "");
+    assert.equal(sanitizePctInput("0", 99), "0");
+    assert.equal(sanitizePctInput("35", 99), "35");
+    assert.equal(sanitizePctInput("120", 99), "99");
+    assert.equal(sanitizePctInput("120", 100), "100");
+    assert.equal(sanitizeDecimalInput(""), "");
+    assert.equal(sanitizeDecimalInput("12.5"), "12.5");
+    assert.equal(sanitizeDecimalInput("12.5.3"), "12.53");
   });
 });

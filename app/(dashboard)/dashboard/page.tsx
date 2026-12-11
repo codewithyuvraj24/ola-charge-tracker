@@ -6,7 +6,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
 import { getChargingSessions, addChargingSession, deleteChargingSession } from "@/lib/firestore";
 import { computeDashboardStats, calculateSession } from "@/lib/calculations";
-import { formatCurrency, formatNumber, formatDate } from "@/lib/utils";
+import { formatCurrency, formatNumber, formatDate, sanitizePctInput } from "@/lib/utils";
 import type { ChargingSession, TariffPreset } from "@/lib/types";
 import { DEFAULT_TARIFF_PRESETS } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -54,9 +54,9 @@ export default function DashboardPage() {
   const [thisMonthCount, setThisMonthCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
-  // Simple Quick Log State
-  const [gaugeStart, setGaugeStart] = useState<number>(20);
-  const [gaugeEnd, setGaugeEnd] = useState<number>(80);
+  // Simple Quick Log State (empty percentage fields so user can type directly without clearing 0)
+  const [gaugeStart, setGaugeStart] = useState<string>("");
+  const [gaugeEnd, setGaugeEnd] = useState<string>("");
   const [quickLocation, setQuickLocation] = useState<string>("Home");
   const [quickRate, setQuickRate] = useState<number | null>(null);
   const [loggingQuick, setLoggingQuick] = useState(false);
@@ -93,34 +93,46 @@ export default function DashboardPage() {
 
   const stats = useMemo(() => computeDashboardStats(sessions), [sessions]);
 
+  const gaugeStartNum = gaugeStart === "" ? null : Number(gaugeStart);
+  const gaugeEndNum = gaugeEnd === "" ? null : Number(gaugeEnd);
+
   const quickCalc = useMemo(() => {
-    if (!scooter || gaugeEnd <= gaugeStart) return null;
+    if (
+      !scooter ||
+      gaugeStartNum === null ||
+      gaugeEndNum === null ||
+      gaugeEndNum <= gaugeStartNum
+    ) {
+      return null;
+    }
     return calculateSession(
-      gaugeStart,
-      gaugeEnd,
+      gaugeStartNum,
+      gaugeEndNum,
       scooter.batteryCapacity,
       activeQuickRate,
       scooter.chargingLoss
     );
-  }, [gaugeStart, gaugeEnd, scooter, activeQuickRate]);
+  }, [gaugeStartNum, gaugeEndNum, scooter, activeQuickRate]);
 
   const handleQuickLog = async () => {
-    if (!user || !scooter || !quickCalc) return;
+    if (!user || !scooter || !quickCalc || gaugeStartNum === null || gaugeEndNum === null) return;
     setLoggingQuick(true);
     try {
       await addChargingSession(
         user.uid,
         {
           date: new Date(),
-          startPercentage: gaugeStart,
-          endPercentage: gaugeEnd,
+          startPercentage: gaugeStartNum,
+          endPercentage: gaugeEndNum,
           electricityRate: activeQuickRate,
           location: quickLocation,
           notes: "Quick log",
         },
         scooter
       );
-      toast.success(`Logged ${gaugeStart}% → ${gaugeEnd}% (${formatCurrency(quickCalc.totalCost, currency)})`);
+      toast.success(`Logged ${gaugeStartNum}% → ${gaugeEndNum}% (${formatCurrency(quickCalc.totalCost, currency)})`);
+      setGaugeStart("");
+      setGaugeEnd("");
       await fetchSessions();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Failed to record session";
@@ -300,14 +312,14 @@ export default function DashboardPage() {
             <span className="text-xs font-medium text-muted-foreground">1. Common charging ranges:</span>
             <div className="grid grid-cols-3 gap-2">
               {QUICK_PRESETS.map((p) => {
-                const active = gaugeStart === p.s && gaugeEnd === p.e;
+                const active = gaugeStart === String(p.s) && gaugeEnd === String(p.e);
                 return (
                   <button
                     key={p.label}
                     type="button"
                     onClick={() => {
-                      setGaugeStart(p.s);
-                      setGaugeEnd(p.e);
+                      setGaugeStart(String(p.s));
+                      setGaugeEnd(String(p.e));
                     }}
                     className={`p-2.5 rounded-lg border text-left transition-all ${
                       active
@@ -329,10 +341,12 @@ export default function DashboardPage() {
               <label className="text-xs text-muted-foreground font-medium">Start Battery %</label>
               <Input
                 type="number"
+                inputMode="numeric"
                 min="0"
                 max="99"
+                placeholder="e.g. 20"
                 value={gaugeStart}
-                onChange={(e) => setGaugeStart(Math.max(0, Math.min(99, parseInt(e.target.value) || 0)))}
+                onChange={(e) => setGaugeStart(sanitizePctInput(e.target.value, 99))}
                 className="font-mono-num font-semibold text-sm h-9 bg-background"
               />
             </div>
@@ -340,10 +354,12 @@ export default function DashboardPage() {
               <label className="text-xs text-muted-foreground font-medium">End Battery %</label>
               <Input
                 type="number"
+                inputMode="numeric"
                 min="1"
                 max="100"
+                placeholder="e.g. 80"
                 value={gaugeEnd}
-                onChange={(e) => setGaugeEnd(Math.max(1, Math.min(100, parseInt(e.target.value) || 0)))}
+                onChange={(e) => setGaugeEnd(sanitizePctInput(e.target.value, 100))}
                 className="font-mono-num font-semibold text-sm h-9 bg-background text-primary"
               />
             </div>

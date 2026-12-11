@@ -11,7 +11,15 @@ import {
   updateChargingSession,
   importChargingSessions,
 } from "@/lib/firestore";
-import { formatCurrency, formatNumber, formatDate, toLocalDateInputValue, parseLocalDateInput } from "@/lib/utils";
+import {
+  formatCurrency,
+  formatNumber,
+  formatDate,
+  toLocalDateInputValue,
+  parseLocalDateInput,
+  sanitizeDecimalInput,
+  sanitizePctInput,
+} from "@/lib/utils";
 import { downloadChargingCsv, exportChargingExcel, parseChargingCsv } from "@/lib/csv";
 import type { ChargingSession, SessionFormData } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -93,9 +101,9 @@ export default function HistoryPage() {
   const [editingSession, setEditingSession] = useState<ChargingSession | null>(null);
   const [editForm, setEditForm] = useState({
     dateStr: "",
-    startPercentage: 0,
-    endPercentage: 100,
-    electricityRate: 12,
+    startPercentage: "",
+    endPercentage: "",
+    electricityRate: "",
     startOdometer: "",
     endOdometer: "",
     location: "",
@@ -213,9 +221,9 @@ export default function HistoryPage() {
     setEditingSession(s);
     setEditForm({
       dateStr: toLocalDateInputValue(s.date.toDate()),
-      startPercentage: s.startPercentage,
-      endPercentage: s.endPercentage,
-      electricityRate: s.electricityRate,
+      startPercentage: String(s.startPercentage),
+      endPercentage: String(s.endPercentage),
+      electricityRate: String(s.electricityRate),
       startOdometer: s.startOdometer ? String(s.startOdometer) : "",
       endOdometer: s.endOdometer ? String(s.endOdometer) : "",
       location: s.location || "",
@@ -226,7 +234,18 @@ export default function HistoryPage() {
   // Submit Edit
   const handleSaveEdit = async () => {
     if (!user || !editingSession || !scooter) return;
-    if (editForm.endPercentage <= editForm.startPercentage) {
+    if (editForm.startPercentage === "" || editForm.endPercentage === "") {
+      toast.error("Please enter both Start % and End %");
+      return;
+    }
+    if (editForm.electricityRate === "") {
+      toast.error("Please enter electricity rate (enter 0 for free charging)");
+      return;
+    }
+    const startPctNum = Number(editForm.startPercentage);
+    const endPctNum = Number(editForm.endPercentage);
+    const rateNum = Number(editForm.electricityRate);
+    if (endPctNum <= startPctNum) {
       toast.error("End percentage must be greater than start percentage");
       return;
     }
@@ -241,9 +260,9 @@ export default function HistoryPage() {
         editingSession.id,
         {
           date: parseLocalDateInput(editForm.dateStr),
-          startPercentage: Number(editForm.startPercentage),
-          endPercentage: Number(editForm.endPercentage),
-          electricityRate: Number(editForm.electricityRate),
+          startPercentage: startPctNum,
+          endPercentage: endPctNum,
+          electricityRate: rateNum,
           startOdometer: editForm.startOdometer ? parseFloat(editForm.startOdometer) : undefined,
           endOdometer: editForm.endOdometer ? parseFloat(editForm.endOdometer) : undefined,
           location: editForm.location.trim() || undefined,
@@ -775,10 +794,11 @@ export default function HistoryPage() {
                 <Input
                   id="edit-rate"
                   type="number"
+                  inputMode="decimal"
                   step="0.5"
                   value={editForm.electricityRate}
                   onChange={(e) =>
-                    setEditForm({ ...editForm, electricityRate: parseFloat(e.target.value) || 0 })
+                    setEditForm({ ...editForm, electricityRate: sanitizeDecimalInput(e.target.value) })
                   }
                 />
               </div>
@@ -790,11 +810,12 @@ export default function HistoryPage() {
                 <Input
                   id="edit-start"
                   type="number"
+                  inputMode="numeric"
                   min="0"
                   max="99"
                   value={editForm.startPercentage}
                   onChange={(e) =>
-                    setEditForm({ ...editForm, startPercentage: parseInt(e.target.value) || 0 })
+                    setEditForm({ ...editForm, startPercentage: sanitizePctInput(e.target.value, 99) })
                   }
                 />
               </div>
@@ -804,11 +825,12 @@ export default function HistoryPage() {
                 <Input
                   id="edit-end"
                   type="number"
+                  inputMode="numeric"
                   min="1"
                   max="100"
                   value={editForm.endPercentage}
                   onChange={(e) =>
-                    setEditForm({ ...editForm, endPercentage: parseInt(e.target.value) || 0 })
+                    setEditForm({ ...editForm, endPercentage: sanitizePctInput(e.target.value, 100) })
                   }
                 />
               </div>

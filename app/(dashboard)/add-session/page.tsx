@@ -12,6 +12,8 @@ import {
   formatDate,
   formatNumber,
   parseLocalDateInput,
+  sanitizeDecimalInput,
+  sanitizePctInput,
   toLocalDateInputValue,
 } from "@/lib/utils";
 import { DEFAULT_TARIFF_PRESETS, type ChargingSession } from "@/lib/types";
@@ -60,9 +62,11 @@ export default function AddSessionPage() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [sessions, setSessions] = useState<ChargingSession[]>([]);
 
-  const [startPct, setStartPct] = useState<number>(20);
-  const [endPct, setEndPct] = useState<number>(80);
-  const [rate, setRate] = useState<number>(scooter?.electricityRate || 12);
+  const [startPct, setStartPct] = useState<string>("");
+  const [endPct, setEndPct] = useState<string>("");
+  const [rate, setRate] = useState<string>(
+    scooter?.electricityRate !== undefined ? String(scooter.electricityRate) : "12"
+  );
 
   const [startOdo, setStartOdo] = useState<string>(
     scooter?.currentOdometer ? String(scooter.currentOdometer) : ""
@@ -81,7 +85,7 @@ export default function AddSessionPage() {
 
   useEffect(() => {
     if (activeScooterRate !== undefined) {
-      setRate(activeScooterRate);
+      setRate(String(activeScooterRate));
     }
     if (activeScooterOdometer) {
       setStartOdo((prev) => prev || String(activeScooterOdometer));
@@ -116,26 +120,44 @@ export default function AddSessionPage() {
     return toLocalDateInputValue(d);
   }, []);
 
+  const startPctNum = startPct === "" ? null : Number(startPct);
+  const endPctNum = endPct === "" ? null : Number(endPct);
+  const rateNum = rate === "" ? null : Number(rate);
+
   const calc = useMemo(() => {
-    const sPct = Number(startPct) || 0;
-    const ePct = Number(endPct) || 0;
     const capacity = scooter?.batteryCapacity || 4;
     const loss = scooter?.chargingLoss ?? 10;
-    const r = Number(rate) || 0;
 
     const sOdo = startOdo ? parseFloat(startOdo) : undefined;
     const eOdo = endOdo ? parseFloat(endOdo) : undefined;
 
-    if (ePct <= sPct) return null;
-    return calculateSession(sPct, ePct, capacity, r, loss, sOdo, eOdo);
-  }, [startPct, endPct, rate, scooter, startOdo, endOdo]);
+    if (
+      startPctNum === null ||
+      endPctNum === null ||
+      rateNum === null ||
+      endPctNum <= startPctNum
+    ) {
+      return null;
+    }
+    return calculateSession(startPctNum, endPctNum, capacity, rateNum, loss, sOdo, eOdo);
+  }, [startPctNum, endPctNum, rateNum, scooter, startOdo, endOdo]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !scooter) return;
 
-    if (endPct <= startPct) {
+    if (startPctNum === null || endPctNum === null) {
+      toast.error("Please enter both Start % and End %");
+      return;
+    }
+
+    if (endPctNum <= startPctNum) {
       toast.error("Ending percentage must be higher than starting percentage");
+      return;
+    }
+
+    if (rateNum === null || Number.isNaN(rateNum)) {
+      toast.error("Please enter electricity rate (enter 0 for free charging)");
       return;
     }
 
@@ -153,9 +175,9 @@ export default function AddSessionPage() {
         user.uid,
         {
           date: selectedDate,
-          startPercentage: startPct,
-          endPercentage: endPct,
-          electricityRate: rate,
+          startPercentage: startPctNum,
+          endPercentage: endPctNum,
+          electricityRate: rateNum,
           startOdometer: sOdoNum,
           endOdometer: eOdoNum,
           location: location.trim() || undefined,
@@ -265,7 +287,7 @@ export default function AddSessionPage() {
               </div>
               <div className="flex gap-1.5">
                 {QUICK_RANGES.map((p) => {
-                  const active = startPct === p.s && endPct === p.e;
+                  const active = startPct === String(p.s) && endPct === String(p.e);
                   return (
                     <Button
                       key={p.label}
@@ -273,8 +295,8 @@ export default function AddSessionPage() {
                       variant={active ? "default" : "outline"}
                       size="sm"
                       onClick={() => {
-                        setStartPct(p.s);
-                        setEndPct(p.e);
+                        setStartPct(String(p.s));
+                        setEndPct(String(p.e));
                       }}
                       className="h-7 px-2.5 text-xs font-mono-num"
                     >
@@ -294,12 +316,12 @@ export default function AddSessionPage() {
                 <Input
                   id="start-pct"
                   type="number"
+                  inputMode="numeric"
                   min="0"
                   max="99"
+                  placeholder="e.g. 20"
                   value={startPct}
-                  onChange={(e) =>
-                    setStartPct(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))
-                  }
+                  onChange={(e) => setStartPct(sanitizePctInput(e.target.value, 99))}
                   className="font-mono-num font-semibold"
                   required
                 />
@@ -312,12 +334,12 @@ export default function AddSessionPage() {
                 <Input
                   id="end-pct"
                   type="number"
+                  inputMode="numeric"
                   min="1"
                   max="100"
+                  placeholder="e.g. 80"
                   value={endPct}
-                  onChange={(e) =>
-                    setEndPct(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))
-                  }
+                  onChange={(e) => setEndPct(sanitizePctInput(e.target.value, 100))}
                   className="font-mono-num font-semibold text-primary"
                   required
                 />
@@ -335,13 +357,14 @@ export default function AddSessionPage() {
                 3. Location &amp; Electricity Rate
               </span>
               <Badge variant="outline" className="font-mono-num text-[10px]">
-                {location || "Custom"} • {currency}{rate}/kWh
+                {location || "Custom"} • {currency}{rate || "0"}/kWh
               </Badge>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {presets.map((p) => {
                 const isSelected =
                   location.toLowerCase() === p.location.toLowerCase() &&
+                  rate !== "" &&
                   Number(rate) === Number(p.rate);
                 return (
                   <Button
@@ -351,7 +374,7 @@ export default function AddSessionPage() {
                     variant={isSelected ? "default" : "outline"}
                     onClick={() => {
                       setLocation(p.location);
-                      setRate(p.rate);
+                      setRate(String(p.rate));
                     }}
                     className="h-8 px-2.5 text-xs ios-touch"
                   >
@@ -382,10 +405,12 @@ export default function AddSessionPage() {
                 <Input
                   id="session-rate"
                   type="number"
+                  inputMode="decimal"
                   step="0.5"
                   min="0"
+                  placeholder="e.g. 12"
                   value={rate}
-                  onChange={(e) => setRate(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => setRate(sanitizeDecimalInput(e.target.value))}
                 />
               </div>
             </div>

@@ -15,6 +15,8 @@ import {
   formatDateShort,
   formatNumber,
   parseLocalDateInput,
+  sanitizeDecimalInput,
+  sanitizePctInput,
 } from "@/lib/utils";
 import { DEFAULT_TARIFF_PRESETS, type ChargingSession, type TariffPreset } from "@/lib/types";
 import { ChargingCalendar } from "@/components/ev/charging-calendar";
@@ -93,11 +95,13 @@ export default function CalendarLogPage() {
     [scooters, targetScooterId, scooter]
   );
 
-  // Manual form state
-  const [startPct, setStartPct] = useState<number>(20);
-  const [endPct, setEndPct] = useState<number>(80);
+  // Manual form state (empty percentage fields so user can type directly without clearing 0)
+  const [startPct, setStartPct] = useState<string>("");
+  const [endPct, setEndPct] = useState<string>("");
   const [location, setLocation] = useState<string>("Home");
-  const [rate, setRate] = useState<number>(scooter?.electricityRate ?? 12);
+  const [rate, setRate] = useState<string>(
+    scooter?.electricityRate !== undefined ? String(scooter.electricityRate) : "12"
+  );
   const [showExtras, setShowExtras] = useState(false);
   const [startOdo, setStartOdo] = useState<string>("");
   const [endOdo, setEndOdo] = useState<string>("");
@@ -126,7 +130,7 @@ export default function CalendarLogPage() {
 
   useEffect(() => {
     if (targetScooter) {
-      setRate(targetScooter.electricityRate);
+      setRate(String(targetScooter.electricityRate));
     }
   }, [targetScooter]);
 
@@ -170,27 +174,49 @@ export default function CalendarLogPage() {
     });
   }, [selectedDate]);
 
+  const startPctNum = startPct === "" ? null : Number(startPct);
+  const endPctNum = endPct === "" ? null : Number(endPct);
+  const rateNum = rate === "" ? null : Number(rate);
+
   const calc = useMemo(() => {
-    if (!targetScooter || endPct <= startPct) return null;
+    if (
+      !targetScooter ||
+      startPctNum === null ||
+      endPctNum === null ||
+      rateNum === null ||
+      endPctNum <= startPctNum
+    ) {
+      return null;
+    }
     const sOdo = startOdo ? parseFloat(startOdo) : undefined;
     const eOdo = endOdo ? parseFloat(endOdo) : undefined;
     return calculateSession(
-      startPct,
-      endPct,
+      startPctNum,
+      endPctNum,
       targetScooter.batteryCapacity,
-      Number(rate) || 0,
+      rateNum,
       targetScooter.chargingLoss,
       sOdo,
       eOdo
     );
-  }, [targetScooter, startPct, endPct, rate, startOdo, endOdo]);
+  }, [targetScooter, startPctNum, endPctNum, rateNum, startOdo, endOdo]);
 
   const handleManualAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !targetScooter) return;
 
-    if (endPct <= startPct) {
+    if (startPctNum === null || endPctNum === null) {
+      toast.error("Please enter both Start % and End %");
+      return;
+    }
+
+    if (endPctNum <= startPctNum) {
       toast.error("Ending battery % must be higher than starting %");
+      return;
+    }
+
+    if (rateNum === null || Number.isNaN(rateNum)) {
+      toast.error("Please enter electricity rate (enter 0 for free charging)");
       return;
     }
 
@@ -207,9 +233,9 @@ export default function CalendarLogPage() {
         user.uid,
         {
           date: selectedDate,
-          startPercentage: startPct,
-          endPercentage: endPct,
-          electricityRate: Number(rate) || 0,
+          startPercentage: startPctNum,
+          endPercentage: endPctNum,
+          electricityRate: rateNum,
           startOdometer: sOdoNum,
           endOdometer: eOdoNum,
           location: location.trim() || undefined,
@@ -219,8 +245,10 @@ export default function CalendarLogPage() {
       );
 
       toast.success(
-        `Logged +${endPct - startPct}% (${formatCurrency(calc?.totalCost || 0, currency)}) for ${formatDateShort(selectedDate)}`
+        `Logged +${endPctNum - startPctNum}% (${formatCurrency(calc?.totalCost || 0, currency)}) for ${formatDateShort(selectedDate)}`
       );
+      setStartPct("");
+      setEndPct("");
       setStartOdo("");
       setEndOdo("");
       setNotes("");
@@ -428,7 +456,7 @@ export default function CalendarLogPage() {
                 {/* Quick Battery Presets */}
                 <div className="grid grid-cols-3 gap-1.5">
                   {QUICK_RANGES.map((p) => {
-                    const active = startPct === p.s && endPct === p.e;
+                    const active = startPct === String(p.s) && endPct === String(p.e);
                     return (
                       <Button
                         key={p.label}
@@ -436,8 +464,8 @@ export default function CalendarLogPage() {
                         size="sm"
                         variant={active ? "default" : "outline"}
                         onClick={() => {
-                          setStartPct(p.s);
-                          setEndPct(p.e);
+                          setStartPct(String(p.s));
+                          setEndPct(String(p.e));
                         }}
                         className="h-8 text-xs font-mono-num"
                       >
@@ -456,12 +484,12 @@ export default function CalendarLogPage() {
                     <Input
                       id="cal-start-pct"
                       type="number"
+                      inputMode="numeric"
                       min="0"
                       max="99"
+                      placeholder="e.g. 20"
                       value={startPct}
-                      onChange={(e) =>
-                        setStartPct(Math.max(0, Math.min(99, parseInt(e.target.value) || 0)))
-                      }
+                      onChange={(e) => setStartPct(sanitizePctInput(e.target.value, 99))}
                       className="h-9 bg-background font-mono-num font-semibold"
                       required
                     />
@@ -473,12 +501,12 @@ export default function CalendarLogPage() {
                     <Input
                       id="cal-end-pct"
                       type="number"
+                      inputMode="numeric"
                       min="1"
                       max="100"
+                      placeholder="e.g. 80"
                       value={endPct}
-                      onChange={(e) =>
-                        setEndPct(Math.max(1, Math.min(100, parseInt(e.target.value) || 0)))
-                      }
+                      onChange={(e) => setEndPct(sanitizePctInput(e.target.value, 100))}
                       className="h-9 bg-background font-mono-num font-semibold text-primary"
                       required
                     />
@@ -495,6 +523,7 @@ export default function CalendarLogPage() {
                     {presets.map((p) => {
                       const active =
                         location.toLowerCase() === p.location.toLowerCase() &&
+                        rate !== "" &&
                         Number(rate) === Number(p.rate);
                       return (
                         <Button
@@ -504,7 +533,7 @@ export default function CalendarLogPage() {
                           variant={active ? "default" : "outline"}
                           onClick={() => {
                             setLocation(p.location);
-                            setRate(p.rate);
+                            setRate(String(p.rate));
                           }}
                           className="h-7 px-2.5 text-xs font-mono-num"
                         >
@@ -523,10 +552,12 @@ export default function CalendarLogPage() {
                     <div className="relative">
                       <Input
                         type="number"
+                        inputMode="decimal"
                         step="0.5"
                         min="0"
+                        placeholder="Rate"
                         value={rate}
-                        onChange={(e) => setRate(parseFloat(e.target.value) || 0)}
+                        onChange={(e) => setRate(sanitizeDecimalInput(e.target.value))}
                         className="h-8 bg-background text-xs font-mono-num pr-14"
                         aria-label="Electricity rate per kWh"
                       />

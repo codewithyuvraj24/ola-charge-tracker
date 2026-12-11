@@ -87,3 +87,26 @@ export function getDateRange(filter: string): { start: Date; end: Date } {
   return { start, end };
 }
 
+/**
+ * Sanitizes integer percentage input (0–max) while preserving "" when cleared.
+ */
+export function sanitizePctInput(raw: string, max: number = 100): string {
+  if (raw.trim() === "") return "";
+  const digits = raw.replace(/[^0-9]/g, "");
+  if (digits === "") return "";
+  const num = parseInt(digits, 10);
+  if (Number.isNaN(num)) return "";
+  return String(Math.min(max, Math.max(0, num)));
+}
+
+/**
+ * Sanitizes non-negative decimal input (e.g., tariff rate) while preserving "" when cleared.
+ */
+export function sanitizeDecimalInput(raw: string): string {
+  if (raw.trim() === "") return "";
+  const cleaned = raw.replace(/[^0-9.]/g, "");
+  const dotIdx = cleaned.indexOf(".");
+  if (dotIdx === -1) return cleaned;
+  return `${cleaned.slice(0, dotIdx + 1)}${cleaned.slice(dotIdx + 1).replace(/\./g, "")}`;
+}
+
