@@ -39,22 +39,24 @@ import {
   Bike,
   Palette,
   ChevronsUpDown,
+  CalendarDays,
 } from "lucide-react";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Add Session", href: "/add-session", icon: Plus },
+  { label: "Calendar", href: "/calendar", icon: CalendarDays },
+  { label: "Log Charge", href: "/add-session", icon: Plus },
   { label: "History", href: "/history", icon: History },
-  { label: "Analytics", href: "/analytics", icon: TrendingUp },
+  { label: "Insights", href: "/analytics", icon: TrendingUp },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
 const MOBILE_NAV = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "History", href: "/history", icon: History },
+  { label: "Home", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Add", href: "/add-session", icon: Plus, isPrimary: true },
-  { label: "Analytics", href: "/analytics", icon: TrendingUp },
-  { label: "Settings", href: "/settings", icon: Settings },
+  { label: "History", href: "/history", icon: History },
+  { label: "Insights", href: "/analytics", icon: TrendingUp },
 ];
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -204,14 +206,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </DropdownMenu>
           )}
 
-          {/* Quick Add CTA */}
-          <Link href="/add-session" className="mb-4">
-            <Button className="w-full justify-center gap-2 font-medium" size="sm">
-              <Plus className="h-4 w-4" />
-              <span>Record Session</span>
-            </Button>
-          </Link>
-
           {/* Navigation */}
           <nav className="flex-1 space-y-1">
             {NAV_ITEMS.map((item) => {
@@ -314,6 +308,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 {scooter.batteryCapacity} kWh
               </Badge>
             )}
+
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 ios-touch"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
 
             <Sheet>
               <SheetTrigger asChild>

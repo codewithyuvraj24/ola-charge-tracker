@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useMemo } from "react";
+import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
 import {
@@ -55,6 +56,7 @@ import {
   ArrowUpDown,
   History,
   Calendar,
+  CalendarDays,
   Zap,
   Loader2,
   ChevronLeft,
@@ -386,6 +388,12 @@ export default function HistoryPage() {
 
         {/* Export & Bulk Delete Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/calendar">
+            <Button variant="outline" size="sm" className="text-xs">
+              <CalendarDays className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              Calendar View
+            </Button>
+          </Link>
           {selectedIds.length > 0 && (
             <Button
               variant="destructive"

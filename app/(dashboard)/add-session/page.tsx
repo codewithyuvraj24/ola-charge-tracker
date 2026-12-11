@@ -2,13 +2,20 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
 import { addChargingSession, getChargingSessions } from "@/lib/firestore";
 import { calculateSession } from "@/lib/calculations";
-import { toLocalDateInputValue, parseLocalDateInput } from "@/lib/utils";
-import { DEFAULT_TARIFF_PRESETS } from "@/lib/types";
-import { VisualBatteryGauge } from "@/components/ev/battery-gauge";
+import {
+  formatCurrency,
+  formatDate,
+  formatNumber,
+  parseLocalDateInput,
+  toLocalDateInputValue,
+} from "@/lib/utils";
+import { DEFAULT_TARIFF_PRESETS, type ChargingSession } from "@/lib/types";
+import { ChargingCalendar } from "@/components/ev/charging-calendar";
 import { ChargePulseButton } from "@/components/shared/uiverse";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,13 +24,27 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
-import { Zap, BatteryCharging, MapPin } from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Zap,
+  BatteryCharging,
+  MapPin,
+  CalendarDays,
+  CheckCircle2,
+  ArrowRight,
+} from "lucide-react";
 import { toast } from "sonner";
+
+const QUICK_RANGES = [
+  { label: "20% → 80%", s: 20, e: 80 },
+  { label: "20% → 100%", s: 20, e: 100 },
+  { label: "10% → 100%", s: 10, e: 100 },
+];
 
 export default function AddSessionPage() {
   const router = useRouter();
@@ -36,8 +57,11 @@ export default function AddSessionPage() {
     : DEFAULT_TARIFF_PRESETS;
 
   const [dateStr, setDateStr] = useState(() => toLocalDateInputValue());
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [sessions, setSessions] = useState<ChargingSession[]>([]);
+
   const [startPct, setStartPct] = useState<number>(20);
-  const [endPct, setEndPct] = useState<number>(100);
+  const [endPct, setEndPct] = useState<number>(80);
   const [rate, setRate] = useState<number>(scooter?.electricityRate || 12);
 
   const [startOdo, setStartOdo] = useState<string>(
@@ -51,7 +75,6 @@ export default function AddSessionPage() {
   const [notes, setNotes] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Sync scooter tariff & smart odometer auto-fill from latest session
   const activeScooterId = scooter?.id;
   const activeScooterRate = scooter?.electricityRate;
   const activeScooterOdometer = scooter?.currentOdometer;
@@ -67,10 +90,11 @@ export default function AddSessionPage() {
   }, [activeScooterId, activeScooterRate, activeScooterOdometer]);
 
   useEffect(() => {
-    async function loadLatestOdo() {
+    async function loadSessions() {
       if (!user || !activeScooterId) return;
       try {
         const list = await getChargingSessions(user.uid, undefined, undefined, activeScooterId);
+        setSessions(list);
         const withOdo = list.find((s) => typeof s.endOdometer === "number" && s.endOdometer > 0);
         const bestOdo = withOdo?.endOdometer ?? activeScooterOdometer ?? null;
         if (bestOdo) {
@@ -81,8 +105,16 @@ export default function AddSessionPage() {
         // Non-fatal smart helper
       }
     }
-    loadLatestOdo();
+    loadSessions();
   }, [user, activeScooterId, activeScooterOdometer]);
+
+  const selectedDate = useMemo(() => parseLocalDateInput(dateStr), [dateStr]);
+  const todayStr = toLocalDateInputValue();
+  const yesterdayStr = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return toLocalDateInputValue(d);
+  }, []);
 
   const calc = useMemo(() => {
     const sPct = Number(startPct) || 0;
@@ -120,7 +152,7 @@ export default function AddSessionPage() {
       await addChargingSession(
         user.uid,
         {
-          date: parseLocalDateInput(dateStr),
+          date: selectedDate,
           startPercentage: startPct,
           endPercentage: endPct,
           electricityRate: rate,
@@ -145,25 +177,162 @@ export default function AddSessionPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
-      <div>
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
-          <BatteryCharging className="h-4 w-4" />
-          Session Tracker
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
+            <BatteryCharging className="h-4 w-4" />
+            <span>Log Charge</span>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight mt-0.5">Add Charging Session</h1>
+          <p className="text-xs text-muted-foreground">
+            {scooter?.name} • {scooter?.model} ({scooter?.batteryCapacity} kWh)
+          </p>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight mt-1">Record Charging Session</h1>
-        <p className="text-xs text-muted-foreground">
-          {scooter?.name} • {scooter?.model} ({scooter?.batteryCapacity} kWh)
-        </p>
+
+        <Link href="/calendar">
+          <Button variant="outline" size="sm" className="text-xs gap-1.5">
+            <CalendarDays className="h-3.5 w-3.5 text-primary" />
+            <span>Full Charging Calendar</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </Link>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Location & Tariff Presets */}
+        {/* 1. Charging Date with Visual Calendar Picker */}
         <Card>
-          <CardContent className="p-3.5 sm:p-4 space-y-2">
+          <CardContent className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <CalendarDays className="h-4 w-4 text-primary" />
+                <span>1. Charging Date</span>
+              </div>
+              <Badge variant="outline" className="font-mono-num text-xs">
+                {formatDate(selectedDate)}
+              </Badge>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={dateStr === todayStr ? "default" : "outline"}
+                onClick={() => setDateStr(todayStr)}
+                className="h-8 text-xs"
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={dateStr === yesterdayStr ? "default" : "outline"}
+                onClick={() => setDateStr(yesterdayStr)}
+                className="h-8 text-xs"
+              >
+                Yesterday
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setCalendarOpen(true)}
+                className="h-8 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                <span>Pick on Calendar</span>
+              </Button>
+              <Input
+                id="session-date"
+                type="date"
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+                className="h-8 w-auto text-xs font-mono-num ml-auto"
+                aria-label="Charging date"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 2. Battery % */}
+        <Card>
+          <CardHeader className="p-4 pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm font-semibold">2. Battery Percentage</CardTitle>
+                <CardDescription className="text-xs">
+                  Tap a preset or enter start &amp; end %
+                </CardDescription>
+              </div>
+              <div className="flex gap-1.5">
+                {QUICK_RANGES.map((p) => {
+                  const active = startPct === p.s && endPct === p.e;
+                  return (
+                    <Button
+                      key={p.label}
+                      type="button"
+                      variant={active ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => {
+                        setStartPct(p.s);
+                        setEndPct(p.e);
+                      }}
+                      className="h-7 px-2.5 text-xs font-mono-num"
+                    >
+                      {p.label}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4 pt-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="start-pct" className="text-xs">
+                  Start Battery (%)
+                </Label>
+                <Input
+                  id="start-pct"
+                  type="number"
+                  min="0"
+                  max="99"
+                  value={startPct}
+                  onChange={(e) =>
+                    setStartPct(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))
+                  }
+                  className="font-mono-num font-semibold"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="end-pct" className="text-xs">
+                  End Battery (%)
+                </Label>
+                <Input
+                  id="end-pct"
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={endPct}
+                  onChange={(e) =>
+                    setEndPct(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))
+                  }
+                  className="font-mono-num font-semibold text-primary"
+                  required
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 3. Location & Tariff */}
+        <Card>
+          <CardContent className="p-4 space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+              <span className="flex items-center gap-1.5 font-semibold text-foreground">
                 <MapPin className="h-3.5 w-3.5 text-primary" />
-                Location &amp; Tariff Preset
+                3. Location &amp; Electricity Rate
               </span>
               <Badge variant="outline" className="font-mono-num text-[10px]">
                 {location || "Custom"} • {currency}{rate}/kWh
@@ -188,185 +357,113 @@ export default function AddSessionPage() {
                   >
                     <span>{p.label}</span>
                     <span className="ml-1.5 font-mono-num opacity-80">
-                      {currency}{p.rate}
+                      {p.rate === 0 ? "Free" : `${currency}${p.rate}`}
                     </span>
                   </Button>
                 );
               })}
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Live shadcn/ui Interactive Battery Pack Gauge */}
-        <VisualBatteryGauge
-          startPct={startPct}
-          endPct={endPct}
-          capacityKwh={scooter?.batteryCapacity || 4}
-          lossPct={scooter?.chargingLoss ?? 10}
-          ratePerKwh={rate}
-          currency={currency}
-          onRangeChange={(s, e) => {
-            setStartPct(s);
-            setEndPct(e);
-          }}
-          interactive={true}
-        />
-
-        {/* Direct Numeric Inputs + Presets */}
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-base">Exact Readings</CardTitle>
-                <CardDescription className="text-xs">
-                  Type exact values or tap a quick preset
-                </CardDescription>
-              </div>
-              <div className="flex gap-1.5">
-                {[
-                  { s: 20, e: 80 },
-                  { s: 20, e: 100 },
-                  { s: 10, e: 100 },
-                ].map((p) => (
-                  <Button
-                    key={`${p.s}-${p.e}`}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setStartPct(p.s);
-                      setEndPct(p.e);
-                    }}
-                    className="h-7 px-2.5 text-xs font-mono-num"
-                  >
-                    {p.s}%→{p.e}%
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="start-pct">Start Battery (%)</Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1">
+                <Label htmlFor="session-loc" className="text-xs">
+                  Location
+                </Label>
                 <Input
-                  id="start-pct"
+                  id="session-loc"
+                  placeholder="e.g. Home, Office, Hypercharger"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="session-rate" className="text-xs">
+                  Electricity Rate ({currency}/kWh)
+                </Label>
+                <Input
+                  id="session-rate"
                   type="number"
+                  step="0.5"
                   min="0"
-                  max="99"
-                  value={startPct}
-                  onChange={(e) =>
-                    setStartPct(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))
-                  }
-                  className="font-mono-num font-semibold"
-                  required
+                  value={rate}
+                  onChange={(e) => setRate(parseFloat(e.target.value) || 0)}
                 />
               </div>
+            </div>
+          </CardContent>
+        </Card>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="end-pct">End Battery (%)</Label>
+        {/* 4. Optional Odometer & Notes */}
+        <Card>
+          <CardContent className="p-4 space-y-3">
+            <div className="text-xs font-semibold text-foreground">
+              4. Odometer &amp; Notes <span className="font-normal text-muted-foreground">(Optional)</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="start-odo" className="text-xs">
+                    Start Odometer (km)
+                  </Label>
+                  {lastOdoHint !== null && (
+                    <span className="text-[10px] text-primary font-mono-num">
+                      Last: {lastOdoHint} km
+                    </span>
+                  )}
+                </div>
                 <Input
-                  id="end-pct"
+                  id="start-odo"
                   type="number"
-                  min="1"
-                  max="100"
-                  value={endPct}
-                  onChange={(e) =>
-                    setEndPct(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))
-                  }
-                  className="font-mono-num font-semibold text-primary"
-                  required
+                  placeholder="e.g. 1200"
+                  value={startOdo}
+                  onChange={(e) => setStartOdo(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="end-odo" className="text-xs">
+                  End Odometer (km)
+                </Label>
+                <Input
+                  id="end-odo"
+                  type="number"
+                  placeholder="e.g. 1285"
+                  value={endOdo}
+                  onChange={(e) => setEndOdo(e.target.value)}
                 />
               </div>
             </div>
 
-            {/* shadcn/ui Accordion for Optional Details */}
-            <Accordion type="single" collapsible className="w-full border-t border-border pt-1">
-              <AccordionItem value="more-options" className="border-b-0">
-                <AccordionTrigger className="py-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:no-underline">
-                  More Options (Date, Tariff, Odometer, Location &amp; Notes)
-                </AccordionTrigger>
-                <AccordionContent className="space-y-4 pt-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="session-date">Charging Date</Label>
-                      <Input
-                        id="session-date"
-                        type="date"
-                        value={dateStr}
-                        onChange={(e) => setDateStr(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="session-rate">
-                        Electricity Rate ({currency}/kWh)
-                      </Label>
-                      <Input
-                        id="session-rate"
-                        type="number"
-                        step="0.5"
-                        min="0"
-                        value={rate}
-                        onChange={(e) => setRate(parseFloat(e.target.value) || 0)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label htmlFor="start-odo">Start Odometer (km)</Label>
-                        {lastOdoHint !== null && (
-                          <span className="text-[10px] text-primary font-mono-num">
-                            Last: {lastOdoHint} km
-                          </span>
-                        )}
-                      </div>
-                      <Input
-                        id="start-odo"
-                        type="number"
-                        placeholder="e.g. 1200"
-                        value={startOdo}
-                        onChange={(e) => setStartOdo(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="end-odo">End Odometer (km)</Label>
-                      <Input
-                        id="end-odo"
-                        type="number"
-                        placeholder="e.g. 1285"
-                        value={endOdo}
-                        onChange={(e) => setEndOdo(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="session-loc">Charging Location</Label>
-                    <Input
-                      id="session-loc"
-                      placeholder="e.g. Home, Office, Hypercharger"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="session-notes">Notes</Label>
-                    <Textarea
-                      id="session-notes"
-                      placeholder="Optional ride or charging notes"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      rows={2}
-                    />
-                  </div>
-                </AccordionContent>
-              </AccordionItem>
-            </Accordion>
+            <div className="space-y-1">
+              <Label htmlFor="session-notes" className="text-xs">
+                Notes
+              </Label>
+              <Textarea
+                id="session-notes"
+                placeholder="Optional ride or charging notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+              />
+            </div>
           </CardContent>
         </Card>
+
+        {/* Live Cost Preview & Submit */}
+        <div className="rounded-lg border border-primary/25 bg-primary/5 p-3.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-mono-num">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+            {calc ? (
+              <span>
+                +{calc.addedPercentage}% • {formatNumber(calc.gridUnits, 2)} units •{" "}
+                <strong className="text-primary">{formatCurrency(calc.totalCost, currency)}</strong>
+              </span>
+            ) : (
+              <span className="text-muted-foreground">End % must be higher than Start %</span>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground hidden sm:inline">
+            {formatDate(selectedDate)}
+          </span>
+        </div>
 
         <ChargePulseButton
           type="submit"
@@ -385,6 +482,32 @@ export default function AddSessionPage() {
           )}
         </ChargePulseButton>
       </form>
+
+      {/* Calendar Picker Modal */}
+      <Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-primary" />
+              Select Charging Date
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Days with green dots already have recorded charging logs.
+            </DialogDescription>
+          </DialogHeader>
+
+          <ChargingCalendar
+            compact
+            sessions={sessions}
+            selectedDate={selectedDate}
+            onSelectDate={(d) => {
+              setDateStr(toLocalDateInputValue(d));
+              setCalendarOpen(false);
+            }}
+            currency={currency}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 import { toLocalDateInputValue, parseLocalDateInput, formatCurrency } from "../lib/utils.ts";
 import { buildChargingCsv, parseChargingCsv } from "../lib/csv.ts";
 import { scooterSchema, sessionSchema } from "../lib/validations.ts";
+import { getCalendarGridDays, groupSessionsByDate, getMonthTotals } from "../lib/calendar.ts";
 import type { ChargingSession } from "../lib/types.ts";
 
 function fakeTimestamp(date: Date) {
@@ -198,5 +199,47 @@ describe("CSV export & import round-trip", () => {
     );
     assert.equal(dmyParsed.rows.length, 1);
     assert.equal(toLocalDateInputValue(dmyParsed.rows[0].date), "2026-11-12");
+  });
+});
+
+describe("calendar utilities", () => {
+  it("builds full Sunday-to-Saturday weeks for December 2026", () => {
+    const days = getCalendarGridDays(2026, 11); // December 2026 (starts on Tuesday)
+    assert.equal(days.length, 35);
+    assert.equal(days[0].key, "2026-11-29");
+    assert.equal(days[0].inCurrentMonth, false);
+    assert.equal(days[2].key, "2026-12-01");
+    assert.equal(days[2].inCurrentMonth, true);
+    assert.equal(days[32].key, "2026-12-31");
+    assert.equal(days[32].inCurrentMonth, true);
+  });
+
+  it("groups sessions by local date and calculates monthly totals", () => {
+    const s1 = makeSession("c1", new Date(2026, 11, 5, 10, 0), {
+      totalCost: 30,
+      gridUnits: 2.5,
+      addedPercentage: 60,
+    });
+    const s2 = makeSession("c2", new Date(2026, 11, 5, 20, 0), {
+      totalCost: 15,
+      gridUnits: 1.25,
+      addedPercentage: 25,
+    });
+    const s3 = makeSession("c3", new Date(2026, 10, 28, 12, 0), {
+      totalCost: 50,
+      gridUnits: 4.0,
+      addedPercentage: 80,
+    });
+
+    const grouped = groupSessionsByDate([s1, s2, s3]);
+    assert.equal(grouped["2026-12-05"].sessions.length, 2);
+    assert.equal(grouped["2026-12-05"].totalCost, 45);
+    assert.equal(grouped["2026-12-05"].totalUnits, 3.75);
+    assert.equal(grouped["2026-12-05"].totalAdded, 85);
+
+    const decTotals = getMonthTotals([s1, s2, s3], 2026, 11);
+    assert.equal(decTotals.count, 2);
+    assert.equal(decTotals.totalCost, 45);
+    assert.equal(decTotals.totalUnits, 3.75);
   });
 });
