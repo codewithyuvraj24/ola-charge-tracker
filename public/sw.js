@@ -1,7 +1,24 @@
-// Service Worker: Network-first for same-origin app assets only
-const CACHE_NAME = 'ola-charge-v3';
+// Service Worker: precache the offline shell, network-first for same-origin
+// app assets, offline fallback page for navigations with no signal.
+const CACHE_NAME = 'ola-charge-v4';
+const OFFLINE_URL = '/offline';
 
-self.addEventListener('install', () => {
+// App shell assets safe to precache at install time (same-origin, static).
+const PRECACHE_URLS = [
+  OFFLINE_URL,
+  '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon.svg',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .catch(() => {})
+  );
   self.skipWaiting();
 });
 
@@ -23,6 +40,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/_next/webpack-hmr') || url.pathname.startsWith('/api/')) return;
 
+  const isNavigation = event.request.mode === 'navigate';
+
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
@@ -34,6 +53,15 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        // No signal and nothing cached: show the offline page for navigations.
+        if (isNavigation) {
+          const offline = await caches.match(OFFLINE_URL);
+          if (offline) return offline;
+        }
+        return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+      })
   );
 });

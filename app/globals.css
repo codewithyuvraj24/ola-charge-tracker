@@ -2,148 +2,107 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Minimal palette. Two calm themes (light porcelain / dark graphite) plus the
+ * 3 accent variants kept for existing users' saved preferences, all flattened:
+ * near-neutral surfaces, hairline borders, one restrained accent each.
+ * No gradients, no glass, no shadows-by-default.
+ */
 @layer base {
-  /* Light Theme — iOS Porcelain & Crisp Cobalt */
   :root,
   [data-theme="daylight"] {
-    --background: 210 25% 98%;
-    --foreground: 222 35% 10%;
+    --background: 0 0% 99%;
+    --foreground: 220 12% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 222 35% 10%;
+    --card-foreground: 220 12% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 35% 10%;
-    --primary: 221 83% 53%;
+    --popover-foreground: 220 12% 12%;
+    --primary: 221 70% 52%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 214 24% 94%;
-    --secondary-foreground: 222 30% 16%;
-    --muted: 214 24% 94%;
-    --muted-foreground: 215 16% 45%;
-    --accent: 214 24% 92%;
-    --accent-foreground: 222 30% 14%;
-    --destructive: 0 84% 58%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 214 20% 89%;
-    --input: 214 20% 89%;
-    --ring: 221 83% 53%;
-    --radius: 0.625rem;
-    --chart-1: 221 83% 53%;
-    --chart-2: 174 72% 40%;
-    --chart-3: 32 95% 48%;
-    --chart-4: 258 80% 58%;
-    --chart-5: 350 84% 56%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 220 12% 20%;
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 10% 48%;
+    --accent: 220 14% 94%;
+    --accent-foreground: 220 12% 16%;
+    --destructive: 0 76% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 12% 92%;
+    --input: 220 12% 90%;
+    --ring: 221 70% 52%;
+    --radius: 0.75rem;
+    --chart-1: 221 70% 52%;
+    --chart-2: 160 45% 42%;
+    --chart-3: 32 80% 50%;
+    --chart-4: 258 55% 58%;
+    --chart-5: 350 65% 55%;
   }
 
-  /* Default Dark Palette — Midnight Cobalt (Deep Graphite + Electric Blue) */
   .dark,
   [data-theme="cobalt"] {
-    --background: 222 32% 6%;
-    --foreground: 210 30% 97%;
-    --card: 222 26% 9.5%;
-    --card-foreground: 210 30% 97%;
-    --popover: 222 26% 9.5%;
-    --popover-foreground: 210 30% 97%;
-    --primary: 217 91% 60%;
+    --background: 220 10% 7%;
+    --foreground: 220 10% 96%;
+    --card: 220 10% 9.5%;
+    --card-foreground: 220 10% 96%;
+    --popover: 220 10% 10%;
+    --popover-foreground: 220 10% 96%;
+    --primary: 217 85% 62%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 222 20% 14.5%;
-    --secondary-foreground: 210 30% 96%;
-    --muted: 222 20% 14.5%;
-    --muted-foreground: 215 16% 64%;
-    --accent: 222 20% 17.5%;
-    --accent-foreground: 210 30% 98%;
-    --destructive: 0 72% 52%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 222 18% 18%;
-    --input: 222 18% 18%;
-    --ring: 217 91% 60%;
-    --chart-1: 217 91% 60%;
-    --chart-2: 174 72% 48%;
-    --chart-3: 38 92% 55%;
-    --chart-4: 252 85% 66%;
-    --chart-5: 350 84% 60%;
+    --secondary: 220 10% 15%;
+    --secondary-foreground: 220 10% 94%;
+    --muted: 220 10% 15%;
+    --muted-foreground: 220 8% 62%;
+    --accent: 220 10% 17%;
+    --accent-foreground: 220 10% 95%;
+    --destructive: 0 70% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 10% 17%;
+    --input: 220 10% 17%;
+    --ring: 217 85% 62%;
+    --chart-1: 217 85% 62%;
+    --chart-2: 160 45% 50%;
+    --chart-3: 36 85% 58%;
+    --chart-4: 258 65% 68%;
+    --chart-5: 350 70% 62%;
   }
 
-  /* Titanium Amber (Gunmetal + Precision Gold) */
-  [data-theme="amber"] {
-    --background: 24 14% 6%;
-    --foreground: 36 25% 97%;
-    --card: 24 12% 9.5%;
-    --card-foreground: 36 25% 97%;
-    --popover: 24 12% 9.5%;
-    --popover-foreground: 36 25% 97%;
-    --primary: 34 95% 53%;
-    --primary-foreground: 24 20% 6%;
-    --secondary: 24 10% 14.5%;
-    --secondary-foreground: 36 25% 96%;
-    --muted: 24 10% 14.5%;
-    --muted-foreground: 30 12% 64%;
-    --accent: 24 10% 17.5%;
-    --accent-foreground: 36 25% 98%;
-    --destructive: 0 72% 52%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 24 10% 18%;
-    --input: 24 10% 18%;
-    --ring: 34 95% 53%;
-    --chart-1: 34 95% 53%;
-    --chart-2: 199 89% 54%;
-    --chart-3: 162 68% 46%;
-    --chart-4: 262 83% 65%;
-    --chart-5: 350 84% 60%;
-  }
-
-  /* Alpine Mint (Forest Slate + Calm Mint) */
-  [data-theme="mint"] {
-    --background: 172 28% 5.5%;
-    --foreground: 165 25% 97%;
-    --card: 172 22% 9%;
-    --card-foreground: 165 25% 97%;
-    --popover: 172 22% 9%;
-    --popover-foreground: 165 25% 97%;
-    --primary: 162 68% 46%;
-    --primary-foreground: 172 30% 6%;
-    --secondary: 172 18% 14%;
-    --secondary-foreground: 165 25% 96%;
-    --muted: 172 18% 14%;
-    --muted-foreground: 168 12% 63%;
-    --accent: 172 18% 17%;
-    --accent-foreground: 165 25% 98%;
-    --destructive: 0 72% 52%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 172 16% 17.5%;
-    --input: 172 16% 17.5%;
-    --ring: 162 68% 46%;
-    --chart-1: 162 68% 46%;
-    --chart-2: 204 88% 56%;
-    --chart-3: 38 92% 56%;
-    --chart-4: 262 83% 64%;
-    --chart-5: 350 84% 60%;
-  }
-
-  /* Track Rosso (Carbon Asphalt + Motorsport Crimson) */
+  [data-theme="amber"],
+  [data-theme="mint"],
   [data-theme="crimson"] {
-    --background: 0 0% 5.5%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 352 82% 56%;
+    --background: 220 8% 7%;
+    --foreground: 220 8% 95%;
+    --card: 220 8% 9.5%;
+    --card-foreground: 220 8% 95%;
+    --popover: 220 8% 10%;
+    --popover-foreground: 220 8% 95%;
+    --secondary: 220 8% 15%;
+    --secondary-foreground: 220 8% 93%;
+    --muted: 220 8% 15%;
+    --muted-foreground: 220 6% 62%;
+    --accent: 220 8% 17%;
+    --accent-foreground: 220 8% 94%;
+    --destructive: 0 70% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 8% 17%;
+    --input: 220 8% 17%;
+  }
+  [data-theme="amber"] {
+    --primary: 36 90% 55%;
+    --primary-foreground: 220 12% 10%;
+    --ring: 36 90% 55%;
+    --chart-1: 36 90% 55%;
+  }
+  [data-theme="mint"] {
+    --primary: 162 60% 48%;
+    --primary-foreground: 220 12% 8%;
+    --ring: 162 60% 48%;
+    --chart-1: 162 60% 48%;
+  }
+  [data-theme="crimson"] {
+    --primary: 352 78% 60%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 14%;
-    --secondary-foreground: 0 0% 96%;
-    --muted: 0 0% 14%;
-    --muted-foreground: 0 0% 64%;
-    --accent: 0 0% 17%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 72% 52%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 17.5%;
-    --input: 0 0% 17.5%;
-    --ring: 352 82% 56%;
-    --chart-1: 352 82% 56%;
-    --chart-2: 217 91% 60%;
-    --chart-3: 38 92% 56%;
-    --chart-4: 162 68% 46%;
-    --chart-5: 262 83% 64%;
+    --ring: 352 78% 60%;
+    --chart-1: 352 78% 60%;
   }
 }
 
@@ -171,23 +130,27 @@
     font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
     font-feature-settings: "tnum" 1, "zero" 1;
   }
+
+  /* Comfortable touch targets on small screens, without hurting desktop density */
+  @media (max-width: 767px) {
+    input, select, textarea {
+      font-size: 16px; /* prevents iOS auto-zoom on focus */
+    }
+  }
 }
 
-/* iOS 17 Frosted Material & Touch Helpers */
+/* Flat material helpers — kept names so existing markup keeps working,
+   but visually plain (no blur, no glass, no shine). */
 .ios-material {
-  background: hsl(var(--card) / 0.84);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: hsl(var(--background));
 }
 
 .ios-touch {
-  transition: transform 0.12s cubic-bezier(0.2, 0, 0, 1), opacity 0.12s ease;
-  user-select: none;
-  -webkit-user-select: none;
+  transition: transform 0.12s ease, opacity 0.12s ease;
 }
 .ios-touch:active {
-  transform: scale(0.97);
-  opacity: 0.88;
+  transform: scale(0.98);
+  opacity: 0.9;
 }
 
 .pt-safe {
@@ -209,43 +172,15 @@
   border-radius: 9999px;
 }
 
-/* Uiverse Micro-Interaction Primitives (Theme-Token Aware) */
-@keyframes uiverse-shine {
-  0% {
-    transform: translateX(-140%) skewX(-20deg);
-  }
-  100% {
-    transform: translateX(240%) skewX(-20deg);
-  }
-}
-
+/* Subtle press feedback only (the shine sweep is gone for a calmer feel) */
 .uiverse-shine-btn {
-  position: relative;
-  overflow: hidden;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: transform 0.14s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s ease, background-color 0.2s ease;
-}
-.uiverse-shine-btn::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 45%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.22),
-    transparent
-  );
-  transform: translateX(-140%) skewX(-20deg);
-  pointer-events: none;
-}
-.uiverse-shine-btn:hover::after {
-  animation: uiverse-shine 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.14s ease, opacity 0.14s ease;
 }
 .uiverse-shine-btn:active {
-  transform: translateY(1px) scale(0.985);
+  transform: scale(0.985);
 }
 
+/* Battery loader cells (kept — used across the app) */
 @keyframes uiverse-cell-charge {
   0%, 15% {
     opacity: 0.2;
@@ -269,16 +204,4 @@
 }
 .uiverse-cell-3 {
   animation: uiverse-cell-charge 1.4s ease-in-out infinite 0.36s;
-}
-.uiverse-cell-4 {
-  animation: uiverse-cell-charge 1.4s ease-in-out infinite 0.54s;
-}
-
-.uiverse-spotlight-card {
-  position: relative;
-  overflow: hidden;
-  transition: border-color 0.25s ease, transform 0.2s cubic-bezier(0.2, 0, 0, 1);
-}
-.uiverse-spotlight-card:hover {
-  border-color: hsl(var(--primary) / 0.45);
 }

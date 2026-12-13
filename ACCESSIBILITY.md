@@ -13,3 +13,4 @@
 - Data visualizations rendered via Recharts SVG tooltips may provide limited screen-reader narration compared to tabular summaries in **History**.
 
 If you encounter any accessibility barriers, please open a [Bug Report](https://github.com/codewithyuvraj24/ola-charge-tracker/issues/new/choose) describing the page, browser/assistive technology used, and the barrier encountered.
+

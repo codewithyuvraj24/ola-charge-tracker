@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BatteryChargeLoader, LiveStatusPill } from "@/components/shared/uiverse";
+import { BatteryChargeLoader } from "@/components/shared/uiverse";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -87,7 +87,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   if (loading || loadingScooter) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background">
-        <BatteryChargeLoader label="Syncing vehicle telemetry..." />
+        <BatteryChargeLoader label="Loading your garage..." />
       </div>
     );
   }
@@ -111,26 +111,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     <TooltipProvider delayDuration={200}>
       <div className="min-h-screen bg-background flex flex-col md:flex-row pb-24 md:pb-0">
         {/* Desktop Sidebar */}
-        <aside className="hidden md:flex flex-col w-64 border-r border-border bg-card/60 p-4 sticky top-0 h-screen">
+        <aside className="hidden md:flex flex-col w-60 border-r border-border bg-background p-4 sticky top-0 h-screen">
           {/* Brand */}
           <Link
             href="/"
             title="Go to main page"
-            className="flex items-center gap-2.5 px-2 py-1.5 mb-4 rounded-lg hover:bg-muted/50 transition-colors group"
+            className="flex items-center gap-2.5 px-2 py-1.5 mb-5 rounded-lg"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm group-hover:scale-105 transition-transform">
-              <Zap className="h-4 w-4 fill-current" />
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Zap className="h-3.5 w-3.5 fill-current" />
             </div>
             <div className="flex flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-sm tracking-tight text-foreground">
-                  Ola Charge
-                </span>
-                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                  v2
-                </Badge>
-              </div>
-              <span className="text-[11px] text-muted-foreground">EV Energy Tracker</span>
+              <span className="font-semibold tracking-tight text-foreground">Ola Charge</span>
+              <span className="text-[11px] text-muted-foreground">Charge cost logbook</span>
             </div>
           </Link>
 
@@ -228,12 +221,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Privacy Notice */}
-          <div className="my-3 flex items-center justify-center">
-            <LiveStatusPill label="Private Firestore Sync" className="w-full justify-center py-1.5" />
-          </div>
-
-          <Separator className="mb-3" />
+          <Separator className="my-3" />
 
           {/* User Dropdown Menu */}
           <DropdownMenu>
@@ -288,8 +276,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </DropdownMenu>
         </aside>
 
-        {/* Mobile Header (iOS 17 safe area + Sheet Drawer) */}
-        <header className="md:hidden flex items-center justify-between px-4 pt-safe py-2.5 border-b border-border/70 ios-material sticky top-0 z-30">
+        {/* Mobile Header */}
+        <header className="md:hidden flex items-center justify-between px-4 pt-safe py-3 border-b border-border bg-background sticky top-0 z-30">
           <Link href="/" title="Go to main page" className="flex items-center gap-2 ios-touch">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <Zap className="h-4 w-4 fill-current" />
@@ -427,9 +415,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8">{children}</div>
         </main>
 
-        {/* Mobile Bottom Navigation (iOS 17 Frosted Tab Bar) */}
-        <div className="md:hidden fixed bottom-3 left-3 right-3 z-40">
-          <nav className="ios-material rounded-2xl p-1.5 shadow-2xl border border-border/80 flex items-center justify-around">
+        {/* Mobile Bottom Navigation — flat bar, edge to edge */}
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-safe bg-background border-t border-border">
+          <nav className="flex items-stretch justify-around px-1">
             {MOBILE_NAV.map((item) => {
               const isActive = pathname === item.href;
               const Icon = item.icon;
@@ -439,12 +427,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className="flex items-center justify-center -my-3 ios-touch"
+                    className="flex flex-col items-center justify-center gap-0.5 py-2 px-2 text-primary"
                     aria-label="Add Charging Session"
                   >
-                    <div className="h-12 w-12 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-lg border-2 border-background">
-                      <Icon className="h-6 w-6" />
-                    </div>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span className="text-[10px] font-medium">{item.label}</span>
                   </Link>
                 );
               }
@@ -453,14 +442,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex flex-col items-center justify-center py-1.5 px-2.5 rounded-xl transition-colors ios-touch ${
-                    isActive
-                      ? "text-primary font-semibold"
-                      : "text-muted-foreground hover:text-foreground"
+                  className={`flex flex-col items-center justify-center gap-1 py-2 px-2.5 ${
+                    isActive ? "text-primary font-semibold" : "text-muted-foreground"
                   }`}
                 >
                   <Icon className="h-5 w-5" />
-                  <span className="text-[10px] mt-0.5">{item.label}</span>
+                  <span className="text-[10px]">{item.label}</span>
                 </Link>
               );
             })}

@@ -7,7 +7,18 @@ import {
   computeSessionChartData,
   computeLocationData,
   computeEvVsPetrolSavings,
+  computeBatteryHealth,
+  effectiveHomeRate,
 } from "../lib/calculations.ts";
+import { validateSessionInput, firstValidationError } from "../lib/validation.ts";
+import {
+  effectiveRateFromBill,
+  slabEnergyCost,
+  averageRateForSlab,
+  marginalRateForSlab,
+  STATE_TARIFF_PRESETS,
+} from "../lib/tariff.ts";
+import { locationTypeOf } from "../lib/locations.ts";
 import {
   toLocalDateInputValue,
   parseLocalDateInput,
@@ -247,6 +258,127 @@ describe("calendar utilities", () => {
     assert.equal(decTotals.count, 2);
     assert.equal(decTotals.totalCost, 45);
     assert.equal(decTotals.totalUnits, 3.75);
+  });
+});
+
+describe("session input validation", () => {
+  it("accepts a clean charge including a backward-free odometer pair", () => {
+    const r = validateSessionInput({
+      startPercentage: 20,
+      endPercentage: 80,
+      electricityRate: 6.5,
+      startOdometer: 1000,
+      endOdometer: 1085,
+    });
+    assert.equal(r.valid, true);
+    assert.equal(firstValidationError(r), null);
+  });
+
+  it("flags end battery lower than start, and odometer going backwards", () => {
+    const r = validateSessionInput({
+      startPercentage: 80,
+      endPercentage: 40,
+      electricityRate: 12,
+      startOdometer: 500,
+      endOdometer: 450,
+    });
+    assert.equal(r.valid, false);
+    assert.ok(r.errors.endPercentage);
+    assert.ok(r.errors.endOdometer);
+    assert.ok(firstValidationError(r)?.includes("higher than start"));
+  });
+
+  it("flags missing fields and out-of-range percentages, allows free (0) rate", () => {
+    const missing = validateSessionInput({
+      startPercentage: null,
+      endPercentage: 120,
+      electricityRate: null,
+    });
+    assert.equal(missing.valid, false);
+    assert.ok(missing.errors.startPercentage);
+    assert.ok(missing.errors.endPercentage);
+    assert.ok(missing.errors.electricityRate);
+
+    const free = validateSessionInput({
+      startPercentage: 10,
+      endPercentage: 90,
+      electricityRate: 0,
+    });
+    assert.equal(free.valid, true);
+  });
+});
+
+describe("battery health", () => {
+  it("computes cycles, full-charge %, deep discharges and location buckets", () => {
+    const s1 = makeSession("b1", new Date(2026, 10, 1), {
+      startPercentage: 10,
+      endPercentage: 100,
+      addedPercentage: 90,
+      location: "Home",
+    });
+    const s2 = makeSession("b2", new Date(2026, 10, 2), {
+      startPercentage: 20,
+      endPercentage: 80,
+      addedPercentage: 60,
+      location: "Ola Hypercharger",
+    });
+    const health = computeBatteryHealth([s1, s2]);
+    assert.equal(health.totalSessions, 2);
+    assert.equal(health.equivalentCycles, 1.5);
+    assert.equal(health.fullCharges, 1);
+    assert.equal(health.fullChargePct, 50);
+    assert.equal(health.deepDischarges, 1);
+    assert.equal(health.publicCharges, 1);
+    assert.equal(health.fastCharges, 1);
+    assert.equal(health.averageDepthPct, 75);
+  });
+
+  it("buckets free-text locations into canonical types", () => {
+    assert.equal(locationTypeOf("Home"), "Home");
+    assert.equal(locationTypeOf(undefined), "Home");
+    assert.equal(locationTypeOf("Office (work)"), "Office");
+    assert.equal(locationTypeOf("Ola Hypercharger"), "Public Charger");
+    assert.equal(locationTypeOf("Society basement"), "Other");
+  });
+});
+
+describe("bill & slab tariffs", () => {
+  it("derives the effective rate from a real bill and rejects bad inputs", () => {
+    assert.equal(effectiveRateFromBill(650, 100), 6.5);
+    assert.equal(effectiveRateFromBill(0, 100), 0);
+    assert.equal(effectiveRateFromBill(650, 0), null);
+    assert.equal(effectiveRateFromBill(undefined, 100), null);
+    assert.equal(effectiveRateFromBill(-5, 100), null);
+  });
+
+  it("costs telescopic slabs and derives average/marginal rates", () => {
+    const slabs = [
+      { upTo: 100, rate: 3 },
+      { upTo: 200, rate: 4.5 },
+      { upTo: Infinity, rate: 8 },
+    ];
+    // 250 units = 100*3 + 100*4.5 + 50*8 = 300 + 450 + 400 = 1150
+    assert.equal(slabEnergyCost(250, slabs), 1150);
+    assert.equal(averageRateForSlab(250, slabs), 4.6);
+    assert.equal(marginalRateForSlab(250, slabs), 8);
+    assert.equal(marginalRateForSlab(50, slabs), 3);
+    // Falls back to flat rate when no slabs supplied
+    assert.equal(slabEnergyCost(10, [], 6), 60);
+  });
+
+  it("prefers the real-bill rate for home charging, else the scooter rate", () => {
+    assert.equal(effectiveHomeRate({ lastBillAmount: 900, lastBillUnits: 150 }, 12), 6);
+    assert.equal(effectiveHomeRate({ lastBillAmount: undefined, lastBillUnits: undefined }, 12), 12);
+    assert.equal(effectiveHomeRate(null, 8), 8);
+    assert.equal(effectiveHomeRate({ lastBillAmount: 900, lastBillUnits: 0 }, 12), 12);
+  });
+
+  it("ships state presets with a final open slab each", () => {
+    assert.ok(STATE_TARIFF_PRESETS.length >= 5);
+    for (const preset of STATE_TARIFF_PRESETS) {
+      assert.equal(preset.slabs[preset.slabs.length - 1].upTo, Infinity);
+      assert.ok(preset.fixedChargeNote.length > 10);
+    }
   });
 });
 

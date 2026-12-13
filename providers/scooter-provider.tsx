@@ -1,9 +1,17 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useAuth } from "./auth-provider";
-import { getScooters } from "@/lib/firestore";
-import type { Scooter } from "@/lib/types";
+import { getChargingSessions, getScooters } from "@/lib/firestore";
+import type { ChargingSession, Scooter } from "@/lib/types";
 
 interface ScooterContextType {
   scooter: Scooter | null;
@@ -14,6 +22,10 @@ interface ScooterContextType {
   activeFilterScooterId: string | undefined;
   viewAllVehicles: boolean;
   setViewAllVehicles: (v: boolean) => void;
+  sessions: ChargingSession[];
+  loadingSessions: boolean;
+  refreshSessions: () => Promise<void>;
+  removeSessionsLocally: (ids: string[]) => void;
 }
 
 const ScooterContext = createContext<ScooterContextType | undefined>(undefined);
@@ -24,6 +36,9 @@ export function ScooterProvider({ children }: { children: ReactNode }) {
   const [scooters, setScooters] = useState<Scooter[]>([]);
   const [loadingScooter, setLoadingScooter] = useState(true);
   const [viewAllVehicles, setViewAllVehicles] = useState(false);
+
+  const [sessions, setSessions] = useState<ChargingSession[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(true);
 
   const fetchScooters = useCallback(async () => {
     if (!user) {
@@ -53,37 +68,88 @@ export function ScooterProvider({ children }: { children: ReactNode }) {
     fetchScooters();
   }, [fetchScooters]);
 
-  const setSelectedScooterId = (id: string) => {
-    const found = scooters.find((s) => s.id === id);
-    if (found) {
-      setScooter(found);
-      setViewAllVehicles(false);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("active_scooter_id", found.id);
+  const setSelectedScooterId = useCallback(
+    (id: string) => {
+      const found = scooters.find((s) => s.id === id);
+      if (found) {
+        setScooter(found);
+        setViewAllVehicles(false);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("active_scooter_id", found.id);
+        }
       }
-    }
-  };
+    },
+    [scooters]
+  );
 
   // Only scope queries by scooterId when user owns multiple scooters and hasn't toggled "All Vehicles"
   const activeFilterScooterId =
     scooters.length > 1 && !viewAllVehicles ? scooter?.id : undefined;
 
-  return (
-    <ScooterContext.Provider
-      value={{
-        scooter,
-        scooters,
-        loadingScooter,
-        refreshScooter: fetchScooters,
-        setSelectedScooterId,
-        activeFilterScooterId,
-        viewAllVehicles,
-        setViewAllVehicles,
-      }}
-    >
-      {children}
-    </ScooterContext.Provider>
+  const fetchSessions = useCallback(async () => {
+    if (!user) {
+      setSessions([]);
+      setLoadingSessions(false);
+      return;
+    }
+    try {
+      setLoadingSessions(true);
+      const list = await getChargingSessions(
+        user.uid,
+        undefined,
+        undefined,
+        activeFilterScooterId
+      );
+      setSessions(list);
+    } catch (err) {
+      console.error("Failed to load sessions:", err);
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [user, activeFilterScooterId]);
+
+  useEffect(() => {
+    if (!loadingScooter) {
+      fetchSessions();
+    }
+  }, [loadingScooter, fetchSessions]);
+
+  const removeSessionsLocally = useCallback((ids: string[]) => {
+    const idSet = new Set(ids);
+    setSessions((prev) => prev.filter((item) => !idSet.has(item.id)));
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      scooter,
+      scooters,
+      loadingScooter,
+      refreshScooter: fetchScooters,
+      setSelectedScooterId,
+      activeFilterScooterId,
+      viewAllVehicles,
+      setViewAllVehicles,
+      sessions,
+      loadingSessions,
+      refreshSessions: fetchSessions,
+      removeSessionsLocally,
+    }),
+    [
+      scooter,
+      scooters,
+      loadingScooter,
+      fetchScooters,
+      setSelectedScooterId,
+      activeFilterScooterId,
+      viewAllVehicles,
+      sessions,
+      loadingSessions,
+      fetchSessions,
+      removeSessionsLocally,
+    ]
   );
+
+  return <ScooterContext.Provider value={value}>{children}</ScooterContext.Provider>;
 }
 
 export function useScooter() {

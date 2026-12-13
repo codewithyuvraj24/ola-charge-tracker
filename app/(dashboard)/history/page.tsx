@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
 import {
-  getChargingSessions,
   deleteChargingSession,
   deleteChargingSessions,
   updateChargingSession,
   importChargingSessions,
+  restoreChargingSession,
 } from "@/lib/firestore";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
 import {
   formatCurrency,
   formatNumber,
@@ -52,6 +53,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BatteryChargeLoader } from "@/components/shared/uiverse";
@@ -70,15 +78,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Upload,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function HistoryPage() {
   const { user, userProfile } = useAuth();
-  const { scooter, scooters, activeFilterScooterId } = useScooter();
+  const {
+    scooter,
+    scooters,
+    sessions,
+    loadingSessions: loading,
+    refreshSessions,
+    removeSessionsLocally,
+  } = useScooter();
   const currency = userProfile?.currency || "₹";
-  const [sessions, setSessions] = useState<ChargingSession[]>([]);
-  const [loading, setLoading] = useState(true);
 
   // Search & Filter & Sort state
   const [searchQuery, setSearchQuery] = useState("");
@@ -110,35 +124,13 @@ export default function HistoryPage() {
     notes: "",
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editErrors, setEditErrors] = useState<SessionFieldErrors>({});
 
   // Delete dialog state (single or bulk)
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleteMode, setBulkDeleteMode] = useState<"selected" | "all" | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-
-  const fetchSessions = useCallback(async () => {
-    if (!user) return;
-    try {
-      setLoading(true);
-      const list = await getChargingSessions(
-        user.uid,
-        undefined,
-        undefined,
-        activeFilterScooterId
-      );
-      setSessions(list);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to load charging sessions");
-    } finally {
-      setLoading(false);
-    }
-  }, [user, activeFilterScooterId]);
-
-  useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions]);
 
   // Filter & Sort
   const filteredSessions = useMemo(() => {
@@ -206,14 +198,18 @@ export default function HistoryPage() {
     toast.success("CSV export downloaded");
   };
 
-  // Excel Export
-  const handleExportExcel = () => {
+  // Excel Export (dynamically loads xlsx only on demand)
+  const handleExportExcel = async () => {
     if (filteredSessions.length === 0) {
       toast.error("No sessions to export");
       return;
     }
-    exportChargingExcel(filteredSessions, currency);
-    toast.success("Excel export downloaded");
+    try {
+      await exportChargingExcel(filteredSessions, currency);
+      toast.success("Excel export downloaded");
+    } catch {
+      toast.error("Failed to generate Excel export");
+    }
   };
 
   // Open Edit Dialog
@@ -234,19 +230,21 @@ export default function HistoryPage() {
   // Submit Edit
   const handleSaveEdit = async () => {
     if (!user || !editingSession || !scooter) return;
-    if (editForm.startPercentage === "" || editForm.endPercentage === "") {
-      toast.error("Please enter both Start % and End %");
-      return;
-    }
-    if (editForm.electricityRate === "") {
-      toast.error("Please enter electricity rate (enter 0 for free charging)");
-      return;
-    }
-    const startPctNum = Number(editForm.startPercentage);
-    const endPctNum = Number(editForm.endPercentage);
-    const rateNum = Number(editForm.electricityRate);
-    if (endPctNum <= startPctNum) {
-      toast.error("End percentage must be greater than start percentage");
+    const startPctNum = editForm.startPercentage === "" ? null : Number(editForm.startPercentage);
+    const endPctNum = editForm.endPercentage === "" ? null : Number(editForm.endPercentage);
+    const rateNum = editForm.electricityRate === "" ? null : Number(editForm.electricityRate);
+
+    const validation = validateSessionInput({
+      startPercentage: startPctNum,
+      endPercentage: endPctNum,
+      electricityRate: rateNum,
+      startOdometer: editForm.startOdometer ? parseFloat(editForm.startOdometer) : null,
+      endOdometer: editForm.endOdometer ? parseFloat(editForm.endOdometer) : null,
+    });
+    setEditErrors(validation.errors);
+    if (!validation.valid || startPctNum === null || endPctNum === null || rateNum === null) {
+      const msg = firstValidationError(validation);
+      if (msg) toast.error(msg);
       return;
     }
 
@@ -276,7 +274,7 @@ export default function HistoryPage() {
       );
       toast.success("Charging session updated");
       setEditingSession(null);
-      await fetchSessions();
+      await refreshSessions();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update session";
       toast.error(msg);
@@ -288,13 +286,30 @@ export default function HistoryPage() {
   // Delete Single Session
   const handleConfirmDelete = async () => {
     if (!user || !deletingId) return;
+    const removed = sessions.find((s) => s.id === deletingId) || null;
     setIsDeleting(true);
     try {
       await deleteChargingSession(user.uid, deletingId);
-      toast.success("Charging log deleted");
+      removeSessionsLocally([deletingId]);
       setSelectedIds((prev) => prev.filter((id) => id !== deletingId));
       setDeletingId(null);
-      await fetchSessions();
+      toast.success("Charging log deleted", {
+        duration: 8000,
+        action: removed
+          ? {
+              label: "Undo",
+              onClick: async () => {
+                try {
+                  await restoreChargingSession(user.uid, removed);
+                  await refreshSessions();
+                  toast.success("Charge restored");
+                } catch {
+                  toast.error("Couldn't restore that log — please re-add it manually.");
+                }
+              },
+            }
+          : undefined,
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to delete session";
       toast.error(msg);
@@ -353,7 +368,7 @@ export default function HistoryPage() {
       setImportOpen(false);
       setParsedImportRows([]);
       setImportFileName("");
-      await fetchSessions();
+      await refreshSessions();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to import CSV";
       toast.error(msg);
@@ -372,6 +387,7 @@ export default function HistoryPage() {
     setIsDeleting(true);
     try {
       await deleteChargingSessions(user.uid, idsToDelete);
+      removeSessionsLocally(idsToDelete);
       toast.success(
         bulkDeleteMode === "all"
           ? `Cleared all ${idsToDelete.length} charging logs`
@@ -379,7 +395,6 @@ export default function HistoryPage() {
       );
       setSelectedIds([]);
       setBulkDeleteMode(null);
-      await fetchSessions();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to delete logs";
       toast.error(msg);
@@ -395,24 +410,18 @@ export default function HistoryPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
             <History className="h-4 w-4" />
-            Records & Logs
+            <span>History</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
             Charging History
           </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Manage, filter, search, and export all recorded plug-in sessions
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            All your past charging logs in one place
           </p>
         </div>
 
-        {/* Export & Bulk Delete Buttons */}
+        {/* Clean Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/calendar">
-            <Button variant="outline" size="sm" className="text-xs">
-              <CalendarDays className="mr-1.5 h-3.5 w-3.5 text-primary" />
-              Calendar View
-            </Button>
-          </Link>
           {selectedIds.length > 0 && (
             <Button
               variant="destructive"
@@ -421,49 +430,57 @@ export default function HistoryPage() {
               className="text-xs ios-touch"
             >
               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-              Delete Selected ({selectedIds.length})
+              Delete ({selectedIds.length})
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setImportOpen(true)}
-            className="text-xs"
-          >
-            <Upload className="mr-1.5 h-3.5 w-3.5" />
-            Import CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCSV}
-            disabled={filteredSessions.length === 0}
-            className="text-xs"
-          >
-            <Download className="mr-1.5 h-3.5 w-3.5" />
-            CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportExcel}
-            disabled={filteredSessions.length === 0}
-            className="text-xs"
-          >
-            <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-            Excel
-          </Button>
-          {sessions.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setBulkDeleteMode("all")}
-              className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 ios-touch"
-            >
-              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-              Clear All
+          <Link href="/calendar">
+            <Button variant="outline" size="sm" className="text-xs">
+              <CalendarDays className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              Calendar View
             </Button>
-          )}
+          </Link>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="text-xs gap-1.5">
+                <span>Import / Export</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onClick={() => setImportOpen(true)} className="text-xs cursor-pointer">
+                <Upload className="mr-2 h-3.5 w-3.5" />
+                Import CSV
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={handleExportCSV}
+                disabled={filteredSessions.length === 0}
+                className="text-xs cursor-pointer"
+              >
+                <Download className="mr-2 h-3.5 w-3.5" />
+                Download CSV
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={handleExportExcel}
+                disabled={filteredSessions.length === 0}
+                className="text-xs cursor-pointer"
+              >
+                <FileSpreadsheet className="mr-2 h-3.5 w-3.5" />
+                Download Excel
+              </DropdownMenuItem>
+              {sessions.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => setBulkDeleteMode("all")}
+                    className="text-xs cursor-pointer text-destructive focus:text-destructive"
+                  >
+                    <Trash2 className="mr-2 h-3.5 w-3.5" />
+                    Clear All Logs
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -570,14 +587,10 @@ export default function HistoryPage() {
                         />
                       </TableHead>
                       <TableHead>Date</TableHead>
-                      <TableHead>Battery Range</TableHead>
-                      <TableHead>Added</TableHead>
-                      <TableHead>Stored</TableHead>
-                      <TableHead>Grid Units</TableHead>
-                      <TableHead>Rate</TableHead>
-                      <TableHead>Cost</TableHead>
-                      <TableHead>Distance</TableHead>
+                      <TableHead>Battery Charge</TableHead>
                       <TableHead>Location</TableHead>
+                      <TableHead>Electricity</TableHead>
+                      <TableHead>Cost</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -599,31 +612,30 @@ export default function HistoryPage() {
                         <TableCell className="font-medium text-xs whitespace-nowrap">
                           {formatDate(s.date.toDate())}
                         </TableCell>
-                        <TableCell className="text-xs whitespace-nowrap">
-                          {s.startPercentage}% → {s.endPercentage}%
-                        </TableCell>
-                        <TableCell className="text-xs font-semibold text-primary">
-                          +{s.addedPercentage}%
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {formatNumber(s.energyStored, 2)} kWh
-                        </TableCell>
-                        <TableCell className="text-xs font-semibold">
-                          {formatNumber(s.gridUnits, 2)} units
+                        <TableCell className="text-xs whitespace-nowrap font-mono-num">
+                          <span>{s.startPercentage}% → {s.endPercentage}%</span>
+                          <Badge variant="secondary" className="ml-2 text-[10px] font-semibold text-primary">
+                            +{s.addedPercentage}%
+                          </Badge>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {currency}{s.electricityRate}
+                          <div className="truncate max-w-[140px] text-foreground">
+                            {s.location || "Home"}
+                          </div>
+                          {s.distanceTravelled !== undefined && s.distanceTravelled !== null && (
+                            <div className="text-[11px] text-muted-foreground">
+                              {s.distanceTravelled} km ridden
+                            </div>
+                          )}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-foreground">
+                        <TableCell className="text-xs font-mono-num">
+                          <div className="font-medium">{formatNumber(s.gridUnits, 2)} kWh</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {s.electricityRate === 0 ? "Free" : `${currency}${s.electricityRate}/unit`}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-xs font-bold font-mono-num text-foreground">
                           {formatCurrency(s.totalCost, currency)}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {s.distanceTravelled !== undefined && s.distanceTravelled !== null
-                            ? `${s.distanceTravelled} km`
-                            : "—"}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">
-                          {s.location || "—"}
                         </TableCell>
                         <TableCell className="text-right space-x-1 whitespace-nowrap">
                           <Button
@@ -829,10 +841,15 @@ export default function HistoryPage() {
                   min="1"
                   max="100"
                   value={editForm.endPercentage}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, endPercentage: sanitizePctInput(e.target.value, 100) })
-                  }
+                  onChange={(e) => {
+                    setEditForm({ ...editForm, endPercentage: sanitizePctInput(e.target.value, 100) });
+                    setEditErrors((p) => ({ ...p, endPercentage: undefined }));
+                  }}
+                  aria-invalid={!!editErrors.endPercentage}
                 />
+                {editErrors.endPercentage && (
+                  <p className="text-[11px] text-destructive">{editErrors.endPercentage}</p>
+                )}
               </div>
             </div>
 
@@ -853,8 +870,15 @@ export default function HistoryPage() {
                   id="edit-eodo"
                   type="number"
                   value={editForm.endOdometer}
-                  onChange={(e) => setEditForm({ ...editForm, endOdometer: e.target.value })}
+                  onChange={(e) => {
+                    setEditForm({ ...editForm, endOdometer: e.target.value });
+                    setEditErrors((p) => ({ ...p, endOdometer: undefined }));
+                  }}
+                  aria-invalid={!!editErrors.endOdometer}
                 />
+                {editErrors.endOdometer && (
+                  <p className="text-[11px] text-destructive">{editErrors.endOdometer}</p>
+                )}
               </div>
             </div>
 

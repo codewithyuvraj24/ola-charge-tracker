@@ -1,11 +1,28 @@
 import type {
+  BatteryHealth,
   CalculatedValues,
   ChargingSession,
   DashboardStats,
   LocationBreakdown,
+  LocationType,
   MonthlyData,
   SessionChartData,
 } from "./types";
+import { locationTypeOf } from "./locations.ts";
+import { effectiveRateFromBill } from "./tariff.ts";
+
+/**
+ * The home-charging rate to use by default: the rider's real-bill effective
+ * rate (bill amount ÷ bill units, fixed charges included) when they have
+ * entered one, otherwise their scooter's flat rate. Pure & testable.
+ */
+export function effectiveHomeRate(
+  bill: { lastBillAmount?: number | null; lastBillUnits?: number | null } | null | undefined,
+  scooterRate: number
+): number {
+  const fromBill = effectiveRateFromBill(bill?.lastBillAmount, bill?.lastBillUnits);
+  return fromBill !== null ? fromBill : scooterRate;
+}
 
 /**
  * Core calculation engine for charging sessions.
@@ -140,6 +157,67 @@ export function computeLocationData(sessions: ChargingSession[]): LocationBreakd
   }
 
   return Array.from(map.values()).sort((a, b) => b.expenditure - a.expenditure);
+}
+
+/**
+ * Battery-health summary derived purely from logged charge windows.
+ * Honest about its limits: it sees start/end % and location, not true
+ * cell temperature or DC fast-charge power — so "fast charges" means
+ * charges logged at a public/fast location, which is the closest proxy
+ * the logbook has. UI copy should say so.
+ */
+export function computeBatteryHealth(sessions: ChargingSession[]): BatteryHealth {
+  const total = sessions.length;
+  const pct = (n: number) => (total > 0 ? round((n / total) * 100, 1) : 0);
+
+  let fullCharges = 0;
+  let fastCharges = 0;
+  let publicCharges = 0;
+  let deepDischarges = 0;
+  let totalAdded = 0;
+  let totalStart = 0;
+  let totalEnd = 0;
+  const byLoc = new Map<LocationType, number>();
+
+  for (const s of sessions) {
+    if (s.endPercentage >= 100) fullCharges += 1;
+    if (s.startPercentage <= 15) deepDischarges += 1;
+
+    const type = locationTypeOf(s.location);
+    byLoc.set(type, (byLoc.get(type) ?? 0) + 1);
+    if (type === "Public Charger") {
+      publicCharges += 1;
+      fastCharges += 1;
+    }
+
+    totalAdded += s.addedPercentage;
+    totalStart += s.startPercentage;
+    totalEnd += s.endPercentage;
+  }
+
+  const byLocation = (["Home", "Office", "Public Charger", "Other"] as LocationType[])
+    .map((type) => ({
+      type,
+      sessions: byLoc.get(type) ?? 0,
+      pct: pct(byLoc.get(type) ?? 0),
+    }))
+    .filter((row) => row.sessions > 0);
+
+  return {
+    totalSessions: total,
+    equivalentCycles: round(totalAdded / 100, 2),
+    fullCharges,
+    fullChargePct: pct(fullCharges),
+    fastCharges,
+    fastChargePct: pct(fastCharges),
+    publicCharges,
+    deepDischarges,
+    deepDischargePct: pct(deepDischarges),
+    averageStartPct: total > 0 ? round(totalStart / total, 1) : 0,
+    averageEndPct: total > 0 ? round(totalEnd / total, 1) : 0,
+    averageDepthPct: total > 0 ? round(totalAdded / total, 1) : 0,
+    byLocation,
+  };
 }
 
 export function computeEvVsPetrolSavings(

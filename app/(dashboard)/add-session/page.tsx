@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
-import { addChargingSession, getChargingSessions } from "@/lib/firestore";
-import { calculateSession } from "@/lib/calculations";
+import { addChargingSession } from "@/lib/firestore";
+import { calculateSession, effectiveHomeRate } from "@/lib/calculations";
 import {
   formatCurrency,
   formatDate,
@@ -16,7 +16,8 @@ import {
   sanitizePctInput,
   toLocalDateInputValue,
 } from "@/lib/utils";
-import { DEFAULT_TARIFF_PRESETS, type ChargingSession } from "@/lib/types";
+import { DEFAULT_TARIFF_PRESETS, LOCATION_TYPES } from "@/lib/types";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
 import { ChargingCalendar } from "@/components/ev/charging-calendar";
 import { ChargePulseButton } from "@/components/shared/uiverse";
 import { Button } from "@/components/ui/button";
@@ -51,7 +52,7 @@ const QUICK_RANGES = [
 export default function AddSessionPage() {
   const router = useRouter();
   const { user, userProfile } = useAuth();
-  const { scooter, refreshScooter } = useScooter();
+  const { scooter, refreshScooter, sessions, refreshSessions } = useScooter();
 
   const currency = userProfile?.currency || "₹";
   const presets = userProfile?.tariffPresets?.length
@@ -60,12 +61,11 @@ export default function AddSessionPage() {
 
   const [dateStr, setDateStr] = useState(() => toLocalDateInputValue());
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [sessions, setSessions] = useState<ChargingSession[]>([]);
 
   const [startPct, setStartPct] = useState<string>("");
   const [endPct, setEndPct] = useState<string>("");
-  const [rate, setRate] = useState<string>(
-    scooter?.electricityRate !== undefined ? String(scooter.electricityRate) : "12"
+  const [rate, setRate] = useState<string>(() =>
+    String(effectiveHomeRate(userProfile, scooter?.electricityRate ?? 12))
   );
 
   const [startOdo, setStartOdo] = useState<string>(
@@ -78,6 +78,7 @@ export default function AddSessionPage() {
   const [location, setLocation] = useState<string>("Home");
   const [notes, setNotes] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<SessionFieldErrors>({});
 
   const activeScooterId = scooter?.id;
   const activeScooterRate = scooter?.electricityRate;
@@ -85,32 +86,17 @@ export default function AddSessionPage() {
 
   useEffect(() => {
     if (activeScooterRate !== undefined) {
-      setRate(String(activeScooterRate));
+      setRate(String(effectiveHomeRate(userProfile, activeScooterRate)));
     }
-    if (activeScooterOdometer) {
-      setStartOdo((prev) => prev || String(activeScooterOdometer));
-      setLastOdoHint(activeScooterOdometer);
+    const withOdo = sessions.find(
+      (s) => s.scooterId === activeScooterId && typeof s.endOdometer === "number" && s.endOdometer > 0
+    );
+    const bestOdo = withOdo?.endOdometer ?? activeScooterOdometer ?? null;
+    if (bestOdo) {
+      setStartOdo((prev) => prev || String(bestOdo));
     }
-  }, [activeScooterId, activeScooterRate, activeScooterOdometer]);
-
-  useEffect(() => {
-    async function loadSessions() {
-      if (!user || !activeScooterId) return;
-      try {
-        const list = await getChargingSessions(user.uid, undefined, undefined, activeScooterId);
-        setSessions(list);
-        const withOdo = list.find((s) => typeof s.endOdometer === "number" && s.endOdometer > 0);
-        const bestOdo = withOdo?.endOdometer ?? activeScooterOdometer ?? null;
-        if (bestOdo) {
-          setStartOdo((prev) => prev || String(bestOdo));
-        }
-        setLastOdoHint(bestOdo);
-      } catch {
-        // Non-fatal smart helper
-      }
-    }
-    loadSessions();
-  }, [user, activeScooterId, activeScooterOdometer]);
+    setLastOdoHint(bestOdo);
+  }, [activeScooterId, activeScooterRate, activeScooterOdometer, sessions, userProfile]);
 
   const selectedDate = useMemo(() => parseLocalDateInput(dateStr), [dateStr]);
   const todayStr = toLocalDateInputValue();
@@ -146,28 +132,23 @@ export default function AddSessionPage() {
     e.preventDefault();
     if (!user || !scooter) return;
 
-    if (startPctNum === null || endPctNum === null) {
-      toast.error("Please enter both Start % and End %");
-      return;
-    }
-
-    if (endPctNum <= startPctNum) {
-      toast.error("Ending percentage must be higher than starting percentage");
-      return;
-    }
-
-    if (rateNum === null || Number.isNaN(rateNum)) {
-      toast.error("Please enter electricity rate (enter 0 for free charging)");
-      return;
-    }
-
     const sOdoNum = startOdo ? parseFloat(startOdo) : undefined;
     const eOdoNum = endOdo ? parseFloat(endOdo) : undefined;
 
-    if (sOdoNum !== undefined && eOdoNum !== undefined && eOdoNum < sOdoNum) {
-      toast.error("Ending odometer cannot be less than starting odometer");
+    const validation = validateSessionInput({
+      startPercentage: startPctNum,
+      endPercentage: endPctNum,
+      electricityRate: rateNum,
+      startOdometer: sOdoNum ?? null,
+      endOdometer: eOdoNum ?? null,
+    });
+    setFieldErrors(validation.errors);
+    if (!validation.valid) {
+      const msg = firstValidationError(validation);
+      if (msg) toast.error(msg);
       return;
     }
+    if (startPctNum === null || endPctNum === null || rateNum === null) return;
 
     setSubmitting(true);
     try {
@@ -186,7 +167,7 @@ export default function AddSessionPage() {
         scooter
       );
 
-      await refreshScooter();
+      await Promise.all([refreshScooter(), refreshSessions()]);
       toast.success("Charging session logged successfully!");
       router.push("/dashboard");
     } catch (err: unknown) {
@@ -321,10 +302,17 @@ export default function AddSessionPage() {
                   max="99"
                   placeholder="e.g. 20"
                   value={startPct}
-                  onChange={(e) => setStartPct(sanitizePctInput(e.target.value, 99))}
+                  onChange={(e) => {
+                    setStartPct(sanitizePctInput(e.target.value, 99));
+                    setFieldErrors((p) => ({ ...p, startPercentage: undefined }));
+                  }}
+                  aria-invalid={!!fieldErrors.startPercentage}
                   className="font-mono-num font-semibold"
                   required
                 />
+                {fieldErrors.startPercentage && (
+                  <p className="text-[11px] text-destructive">{fieldErrors.startPercentage}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -339,10 +327,17 @@ export default function AddSessionPage() {
                   max="100"
                   placeholder="e.g. 80"
                   value={endPct}
-                  onChange={(e) => setEndPct(sanitizePctInput(e.target.value, 100))}
+                  onChange={(e) => {
+                    setEndPct(sanitizePctInput(e.target.value, 100));
+                    setFieldErrors((p) => ({ ...p, endPercentage: undefined }));
+                  }}
+                  aria-invalid={!!fieldErrors.endPercentage}
                   className="font-mono-num font-semibold text-primary"
                   required
                 />
+                {fieldErrors.endPercentage && (
+                  <p className="text-[11px] text-destructive">{fieldErrors.endPercentage}</p>
+                )}
               </div>
             </div>
           </CardContent>
@@ -359,6 +354,21 @@ export default function AddSessionPage() {
               <Badge variant="outline" className="font-mono-num text-[10px]">
                 {location || "Custom"} • {currency}{rate || "0"}/kWh
               </Badge>
+            </div>
+            {/* Canonical location types — one tap, consistent stats */}
+            <div className="flex flex-wrap gap-1.5">
+              {LOCATION_TYPES.map((t) => (
+                <Button
+                  key={t}
+                  type="button"
+                  size="sm"
+                  variant={location.toLowerCase() === t.toLowerCase() ? "default" : "outline"}
+                  onClick={() => setLocation(t)}
+                  className="h-8 px-2.5 text-xs ios-touch"
+                >
+                  {t}
+                </Button>
+              ))}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {presets.map((p) => {
@@ -410,8 +420,15 @@ export default function AddSessionPage() {
                   min="0"
                   placeholder="e.g. 12"
                   value={rate}
-                  onChange={(e) => setRate(sanitizeDecimalInput(e.target.value))}
+                  onChange={(e) => {
+                    setRate(sanitizeDecimalInput(e.target.value));
+                    setFieldErrors((p) => ({ ...p, electricityRate: undefined }));
+                  }}
+                  aria-invalid={!!fieldErrors.electricityRate}
                 />
+                {fieldErrors.electricityRate && (
+                  <p className="text-[11px] text-destructive">{fieldErrors.electricityRate}</p>
+                )}
               </div>
             </div>
           </CardContent>
@@ -452,8 +469,15 @@ export default function AddSessionPage() {
                   type="number"
                   placeholder="e.g. 1285"
                   value={endOdo}
-                  onChange={(e) => setEndOdo(e.target.value)}
+                  onChange={(e) => {
+                    setEndOdo(e.target.value);
+                    setFieldErrors((p) => ({ ...p, endOdometer: undefined }));
+                  }}
+                  aria-invalid={!!fieldErrors.endOdometer}
                 />
+                {fieldErrors.endOdometer && (
+                  <p className="text-[11px] text-destructive">{fieldErrors.endOdometer}</p>
+                )}
               </div>
             </div>
 

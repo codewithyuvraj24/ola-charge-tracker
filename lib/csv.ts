@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { formatDate, parseLocalDateInput, toLocalDateInputValue } from "./utils.ts";
 import type { ChargingSession, SessionFormData } from "./types.ts";
 
@@ -61,7 +60,11 @@ export function downloadChargingCsv(sessions: ChargingSession[], currency: strin
   URL.revokeObjectURL(url);
 }
 
-export function exportChargingExcel(sessions: ChargingSession[], currency: string = "₹"): void {
+export async function exportChargingExcel(
+  sessions: ChargingSession[],
+  currency: string = "₹"
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const rateCol = `Rate (${currency}/kWh)`;
   const costCol = `Total Cost (${currency})`;
   const data = sessions.map((s) => ({

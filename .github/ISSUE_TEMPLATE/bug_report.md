@@ -24,3 +24,4 @@ What should have happened instead?
 
 ## Additional Context
 Screenshots, console logs, or CSV sample rows (redact personal info).
+

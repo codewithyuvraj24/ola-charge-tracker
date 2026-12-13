@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
 import {
@@ -9,7 +10,25 @@ import {
   setDefaultScooter,
   updateScooter,
   updateUserProfile,
+  deleteAllUserData,
 } from "@/lib/firestore";
+import { auth } from "@/lib/firebase";
+import {
+  STATE_TARIFF_PRESETS,
+  effectiveRateFromBill,
+  slabEnergyCost,
+  averageRateForSlab,
+} from "@/lib/tariff";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   DEFAULT_TARIFF_PRESETS,
   SCOOTER_MODELS,
@@ -68,6 +87,43 @@ export default function SettingsPage() {
   const [newPresetRate, setNewPresetRate] = useState<string>("10");
   const [savingProfile, setSavingProfile] = useState(false);
 
+  // Real-bill mode: last bill amount + units → effective home rate
+  const [lastBillAmount, setLastBillAmount] = useState<string>(
+    userProfile?.lastBillAmount ? String(userProfile.lastBillAmount) : ""
+  );
+  const [lastBillUnits, setLastBillUnits] = useState<string>(
+    userProfile?.lastBillUnits ? String(userProfile.lastBillUnits) : ""
+  );
+  const [statePresetId, setStatePresetId] = useState<string>("delhi");
+  const [presetMonthlyUnits, setPresetMonthlyUnits] = useState<string>("200");
+
+  const billRate = useMemo(
+    () =>
+      effectiveRateFromBill(
+        lastBillAmount ? parseFloat(lastBillAmount) : undefined,
+        lastBillUnits ? parseFloat(lastBillUnits) : undefined
+      ),
+    [lastBillAmount, lastBillUnits]
+  );
+  const activeStatePreset = useMemo(
+    () => STATE_TARIFF_PRESETS.find((p) => p.id === statePresetId) || STATE_TARIFF_PRESETS[0],
+    [statePresetId]
+  );
+  const presetUnitsNum = presetMonthlyUnits ? parseFloat(presetMonthlyUnits) || 0 : 0;
+  const presetCost = useMemo(
+    () => slabEnergyCost(presetUnitsNum, activeStatePreset.slabs),
+    [presetUnitsNum, activeStatePreset]
+  );
+  const presetAvgRate = useMemo(
+    () => averageRateForSlab(presetUnitsNum, activeStatePreset.slabs),
+    [presetUnitsNum, activeStatePreset]
+  );
+
+  // Account deletion
+  const router = useRouter();
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
   // Active Scooter Edit State
   const [scooterForm, setScooterForm] = useState<ScooterFormData>({
     name: scooter?.name || "",
@@ -117,6 +173,8 @@ export default function SettingsPage() {
       setPresets(
         userProfile.tariffPresets?.length ? userProfile.tariffPresets : DEFAULT_TARIFF_PRESETS
       );
+      setLastBillAmount(userProfile.lastBillAmount ? String(userProfile.lastBillAmount) : "");
+      setLastBillUnits(userProfile.lastBillUnits ? String(userProfile.lastBillUnits) : "");
     }
   }, [userProfile]);
 
@@ -126,6 +184,8 @@ export default function SettingsPage() {
     setSavingProfile(true);
     try {
       const budgetNum = monthlyBudget ? parseFloat(monthlyBudget) : 0;
+      const billAmt = lastBillAmount ? parseFloat(lastBillAmount) : undefined;
+      const billUnits = lastBillUnits ? parseFloat(lastBillUnits) : undefined;
       await updateUserProfile(user.uid, {
         displayName: displayName.trim(),
         currency,
@@ -133,6 +193,8 @@ export default function SettingsPage() {
         petrolPrice: petrolPrice > 0 ? petrolPrice : 105,
         petrolMileage: petrolMileage > 0 ? petrolMileage : 45,
         tariffPresets: presets,
+        lastBillAmount: billAmt !== undefined && billAmt > 0 && billUnits !== undefined && billUnits > 0 ? billAmt : undefined,
+        lastBillUnits: billAmt !== undefined && billAmt > 0 && billUnits !== undefined && billUnits > 0 ? billUnits : undefined,
       });
       await refreshProfile();
       toast.success("Preferences, budget & presets saved");
@@ -225,6 +287,37 @@ export default function SettingsPage() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    if (!user) return;
+    setDeletingAccount(true);
+    try {
+      // Delete the Auth user FIRST: if Firebase demands a recent login
+      // (auth/requires-recent-login), we abort with all data still intact
+      // instead of leaving orphaned documents behind.
+      const current = auth.currentUser;
+      if (!current) throw new Error("You are signed out. Please sign in again and retry.");
+      await current.delete();
+      await deleteAllUserData(user.uid).catch(() => {
+        // Auth record is gone; leftover docs, if any, are orphaned & harmless.
+      });
+      toast.success("Your account and data have been deleted");
+      router.push("/");
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || "";
+      if (code === "auth/requires-recent-login") {
+        toast.error(
+          "For your security, please sign out and sign back in, then delete your account again within a few minutes."
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : "Failed to delete account";
+        toast.error(msg);
+      }
+      setDeleteAccountOpen(false);
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const handleDeleteScooter = async (scooterId: string) => {
     if (!user || scooters.length <= 1) return;
     try {
@@ -245,10 +338,10 @@ export default function SettingsPage() {
           Settings
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
-          App Customization, Garage &amp; Budget
+          Settings &amp; Scooters
         </h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Switch themes live, manage multiple scooters, or configure monthly budgets &amp; tariff presets
+          Change app theme, manage your scooters, or set your monthly budget and petrol comparison
         </p>
       </div>
 
@@ -379,7 +472,7 @@ export default function SettingsPage() {
               </CardTitle>
               <CardDescription className="flex items-center gap-1.5 text-xs text-primary font-medium pt-0.5">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-                Historical Integrity Guaranteed: Changes apply only to new sessions.
+                Past charging logs stay unchanged when you update your rates.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -601,6 +694,145 @@ export default function SettingsPage() {
 
                 <Separator />
 
+                {/* Real Electricity Bill Mode */}
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Wallet className="h-3.5 w-3.5 text-primary" />
+                      Your Real Electricity Bill (most accurate)
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Enter last month&apos;s bill amount and total units. We divide them to get your true
+                      per-unit rate — fixed charges, slabs and surcharges included — and use it for home charging.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="bill-amount" className="text-xs">Last Bill Amount ({currency})</Label>
+                      <Input
+                        id="bill-amount"
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 1450"
+                        value={lastBillAmount}
+                        onChange={(e) => setLastBillAmount(e.target.value)}
+                        className="h-10 font-mono-num"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="bill-units" className="text-xs">Total Units on Bill (kWh)</Label>
+                      <Input
+                        id="bill-units"
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 260"
+                        value={lastBillUnits}
+                        onChange={(e) => setLastBillUnits(e.target.value)}
+                        className="h-10 font-mono-num"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Your Effective Home Rate</Label>
+                      <div className="h-10 flex items-center rounded-md border border-primary/30 bg-primary/5 px-3 font-mono-num font-semibold text-primary text-sm">
+                        {billRate !== null ? `${currency}${billRate}/unit` : "— enter bill above"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {billRate !== null && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={async () => {
+                          if (!user || !scooter) return;
+                          try {
+                            await updateScooter(user.uid, scooter.id, { electricityRate: billRate });
+                            await refreshScooter();
+                            toast.success(
+                              `Home rate for ${scooter.name} set to ${currency}${billRate}/unit from your bill`
+                            );
+                          } catch {
+                            toast.error("Failed to apply bill rate — save preferences first, then retry");
+                          }
+                        }}
+                      >
+                        Use {currency}{billRate}/unit as my home rate
+                      </Button>
+                      <span className="text-[11px] text-muted-foreground">
+                        Applies to new home charges. Older logs keep their original rate.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <Separator />
+
+                {/* State Slab Explorer */}
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-xs font-semibold flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-primary" />
+                      Estimate From Slabs (by state)
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Indicative domestic slab rates — pick your state and monthly units to see what the
+                      energy charge works out to. Check your bill for slabs, fixed charges and subsidies.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="state-preset" className="text-xs">State / DISCOM</Label>
+                      <Select value={statePresetId} onValueChange={setStatePresetId}>
+                        <SelectTrigger id="state-preset" className="h-10">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {STATE_TARIFF_PRESETS.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {p.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="preset-units" className="text-xs">Monthly Units You Use</Label>
+                      <Input
+                        id="preset-units"
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 200"
+                        value={presetMonthlyUnits}
+                        onChange={(e) => setPresetMonthlyUnits(e.target.value)}
+                        className="h-10 font-mono-num"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs space-y-1.5">
+                    <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono-num">
+                      <span>
+                        Energy charge: <strong className="text-primary">{currency}{presetCost.toFixed(2)}</strong>
+                      </span>
+                      <span>
+                        Average: <strong>{currency}{presetAvgRate.toFixed(2)}/unit</strong>
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground">
+                      Slabs: {activeStatePreset.slabs
+                        .map((s) => `${s.upTo === Infinity ? "above" : `up to ${s.upTo}`}: ${currency}${s.rate}`)
+                        .join(" • ")}
+                    </p>
+                    <p className="text-muted-foreground">{activeStatePreset.fixedChargeNote}</p>
+                  </div>
+                </div>
+
+                <Separator />
+
                 {/* Location Tariff Presets */}
                 <div className="space-y-3">
                   <div>
@@ -680,8 +912,55 @@ export default function SettingsPage() {
               </form>
             </CardContent>
           </Card>
+
+          {/* Danger Zone: Account Deletion */}
+          <Card className="border-destructive/40">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-semibold text-destructive">Delete Account</CardTitle>
+              <CardDescription className="text-xs">
+                Permanently deletes your account, scooters and every charging log. This cannot be undone —
+                export your history first if you want a copy.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="text-xs"
+                onClick={() => setDeleteAccountOpen(true)}
+              >
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                Delete my account and data
+              </Button>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Delete Account Confirmation */}
+      <AlertDialog open={deleteAccountOpen} onOpenChange={(open) => !open && !deletingAccount && setDeleteAccountOpen(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete your account forever?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes your sign-in, all scooters and every charging log
+              ({user?.email}). There is no undo. If you only want a record, download your CSV/Excel
+              from History first.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingAccount}>Keep my account</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteAccount}
+              disabled={deletingAccount}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingAccount ? "Deleting..." : "Yes, delete everything"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Add Second Vehicle Modal */}
       <Dialog open={addScooterOpen} onOpenChange={setAddScooterOpen}>

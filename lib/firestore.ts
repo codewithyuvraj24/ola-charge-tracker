@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   getDocs,
@@ -346,6 +347,61 @@ export async function deleteChargingSessions(
     }
     await batch.commit();
   }
+}
+
+/**
+ * Restores a previously deleted session under its original document id.
+ * Used by the "Undo" action on delete toasts. Timestamp fields are passed
+ * through untouched (they are real Firestore Timestamps); the client-side
+ * `id` property is stripped so it is never written as a document field.
+ */
+export async function restoreChargingSession(
+  userId: string,
+  session: ChargingSession
+): Promise<void> {
+  const { id, ...data } = session;
+  await setDoc(doc(db, "users", userId, "chargingSessions", id), {
+    ...data,
+    scooterId: session.scooterId || null,
+    startOdometer: typeof session.startOdometer === "number" ? session.startOdometer : null,
+    endOdometer: typeof session.endOdometer === "number" ? session.endOdometer : null,
+    distanceTravelled:
+      typeof session.distanceTravelled === "number" ? session.distanceTravelled : null,
+    location: session.location || null,
+    notes: session.notes || null,
+    updatedAt: Timestamp.now(),
+  });
+}
+
+/**
+ * Deletes every Firestore document owned by the user (all charging sessions,
+ * all scooters, and the profile doc). The Firebase Auth user itself is
+ * deleted separately by the caller (auth.currentUser.delete()) so that a
+ * requires-recent-login failure leaves data intact for a retry.
+ */
+export async function deleteAllUserData(userId: string): Promise<void> {
+  const userRef = doc(db, "users", userId);
+
+  const deleteCollection = async (
+    name: "chargingSessions" | "scooters"
+  ): Promise<void> => {
+    const snap = await getDocs(collection(db, "users", userId, name));
+    const ids = snap.docs.map((d) => d.id);
+    const chunkSize = 450;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      for (const id of ids.slice(i, i + chunkSize)) {
+        batch.delete(doc(db, "users", userId, name, id));
+      }
+      await batch.commit();
+    }
+  };
+
+  await Promise.all([
+    deleteCollection("chargingSessions"),
+    deleteCollection("scooters"),
+  ]);
+  await deleteDoc(userRef);
 }
 
 export async function completeOnboarding(

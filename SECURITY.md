@@ -24,3 +24,4 @@ You will receive an acknowledgment within **48 hours** and a resolution plan as 
 - User data isolation and numeric range validation are enforced server-side via [`firestore.rules`](./firestore.rules).
 - `NEXT_PUBLIC_FIREBASE_*` keys are public Firebase client identifiers; always pair them with Google Cloud HTTP referrer + API restrictions and deployed Firestore Security Rules.
 - Production HTTP security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) are configured in [`next.config.mjs`](./next.config.mjs).
+

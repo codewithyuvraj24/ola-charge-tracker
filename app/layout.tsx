@@ -3,11 +3,35 @@ import "./globals.css";
 import { AuthProvider } from "@/providers/auth-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
+import { SITE_URL, SITE_TITLE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Ola Charge Tracker — EV Charging & Cost Tracker",
-  description:
-    "Track electric scooter charging sessions, electricity consumption, power costs, and battery health analytics.",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  keywords: [
+    "Ola S1 charging cost",
+    "EV charging calculator India",
+    "Ola charge tracker",
+    "electric scooter running cost",
+    "cost per km EV",
+    "electricity bill per unit",
+    "battery health EV",
+  ],
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: SITE_NAME }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ["/opengraph-image"],
+  },
   manifest: "/manifest.json",
   icons: {
     icon: [

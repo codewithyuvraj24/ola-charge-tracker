@@ -85,9 +85,9 @@ export default function OnboardingPage() {
             </div>
             <span>Setup Your Scooter</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">One quick step before you begin</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Set up your scooter</h1>
           <p className="text-sm text-muted-foreground">
-            Configure your electric scooter&apos;s battery and local power rate for precise calculations
+            Pick your Ola model and home electricity rate — you can change this anytime
           </p>
         </div>
 
@@ -95,11 +95,11 @@ export default function OnboardingPage() {
           <CardHeader>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
               <Sparkles className="h-4 w-4" />
-              Default configuration loaded
+              Ready in 10 seconds
             </div>
-            <CardTitle className="text-xl">Vehicle & Energy Profile</CardTitle>
+            <CardTitle className="text-xl">Scooter Details</CardTitle>
             <CardDescription>
-              We&apos;ve preloaded settings for the popular Ola S1 Pro Gen 2. You can customize them now or anytime in Settings.
+              We&apos;ve filled in typical Ola S1 Pro settings to help you start faster.
             </CardDescription>
           </CardHeader>
           <CardContent>

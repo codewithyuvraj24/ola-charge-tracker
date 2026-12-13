@@ -1,11 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
-import { getChargingSessions, addChargingSession, deleteChargingSession } from "@/lib/firestore";
-import { computeDashboardStats, calculateSession } from "@/lib/calculations";
+import {
+  addChargingSession,
+  deleteChargingSession,
+  restoreChargingSession,
+} from "@/lib/firestore";
+import { computeDashboardStats, calculateSession, effectiveHomeRate } from "@/lib/calculations";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
 import { formatCurrency, formatNumber, formatDate, sanitizePctInput } from "@/lib/utils";
 import type { ChargingSession, TariffPreset } from "@/lib/types";
 import { DEFAULT_TARIFF_PRESETS } from "@/lib/types";
@@ -36,23 +41,29 @@ import {
   Bike,
   Sparkles,
   CheckCircle2,
+  Repeat,
+  Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function DashboardPage() {
   const { user, userProfile } = useAuth();
-  const { scooter, scooters, activeFilterScooterId, viewAllVehicles, setSelectedScooterId } = useScooter();
+  const {
+    scooter,
+    scooters,
+    viewAllVehicles,
+    setSelectedScooterId,
+    sessions,
+    loadingSessions: loading,
+    refreshSessions,
+    removeSessionsLocally,
+  } = useScooter();
   const currency = userProfile?.currency || "₹";
   const monthlyBudget = userProfile?.monthlyBudget;
   const presets: TariffPreset[] =
     userProfile?.tariffPresets && userProfile.tariffPresets.length > 0
       ? userProfile.tariffPresets
       : DEFAULT_TARIFF_PRESETS;
-
-  const [sessions, setSessions] = useState<ChargingSession[]>([]);
-  const [monthSpend, setMonthSpend] = useState<number>(0);
-  const [thisMonthCount, setThisMonthCount] = useState<number>(0);
-  const [loading, setLoading] = useState(true);
 
   // Simple Quick Log State (empty percentage fields so user can type directly without clearing 0)
   const [gaugeStart, setGaugeStart] = useState<string>("");
@@ -62,34 +73,27 @@ export default function DashboardPage() {
   const [loggingQuick, setLoggingQuick] = useState(false);
   const [deletingSession, setDeletingSession] = useState<ChargingSession | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [quickErrors, setQuickErrors] = useState<SessionFieldErrors>({});
 
-  const activeQuickRate = quickRate ?? scooter?.electricityRate ?? 12;
+  // Default home rate: real-bill effective rate if entered, else scooter rate
+  const homeRate = effectiveHomeRate(userProfile, scooter?.electricityRate ?? 12);
+  const activeQuickRate = quickRate ?? homeRate;
 
-  const fetchSessions = useCallback(async () => {
-    if (!user) return;
-    try {
-      setLoading(true);
-      const list = await getChargingSessions(user.uid, undefined, undefined, activeFilterScooterId);
-      setSessions(list);
-
-      // Compute current calendar month metrics
-      const now = new Date();
-      const thisMonthList = list.filter((s) => {
-        const d = s.date.toDate();
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      });
-      setMonthSpend(thisMonthList.reduce((acc, s) => acc + s.totalCost, 0));
-      setThisMonthCount(thisMonthList.length);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
+  const { monthSpend, thisMonthCount } = useMemo(() => {
+    const now = new Date();
+    const curMonth = now.getMonth();
+    const curYear = now.getFullYear();
+    let spend = 0;
+    let count = 0;
+    for (const s of sessions) {
+      const d = s.date.toDate();
+      if (d.getMonth() === curMonth && d.getFullYear() === curYear) {
+        spend += s.totalCost;
+        count += 1;
+      }
     }
-  }, [user, activeFilterScooterId]);
-
-  useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions]);
+    return { monthSpend: spend, thisMonthCount: count };
+  }, [sessions]);
 
   const stats = useMemo(() => computeDashboardStats(sessions), [sessions]);
 
@@ -114,8 +118,32 @@ export default function DashboardPage() {
     );
   }, [gaugeStartNum, gaugeEndNum, scooter, activeQuickRate]);
 
+  // Most recent session (list is date-desc) powers one-tap "Repeat last charge"
+  const lastSession = sessions.length > 0 ? sessions[0] : null;
+
+  const handleRepeatLast = () => {
+    if (!lastSession) return;
+    setGaugeStart(String(lastSession.startPercentage));
+    setGaugeEnd(String(lastSession.endPercentage));
+    setQuickLocation(lastSession.location || "Home");
+    setQuickRate(lastSession.electricityRate);
+    setQuickErrors({});
+    toast.success("Filled from your last charge — adjust the % if today differs, then Save.");
+  };
+
   const handleQuickLog = async () => {
-    if (!user || !scooter || !quickCalc || gaugeStartNum === null || gaugeEndNum === null) return;
+    if (!user || !scooter) return;
+    const validation = validateSessionInput({
+      startPercentage: gaugeStartNum,
+      endPercentage: gaugeEndNum,
+      electricityRate: activeQuickRate,
+    });
+    setQuickErrors(validation.errors);
+    if (!validation.valid || !quickCalc || gaugeStartNum === null || gaugeEndNum === null) {
+      const msg = firstValidationError(validation);
+      if (msg) toast.error(msg);
+      return;
+    }
     setLoggingQuick(true);
     try {
       await addChargingSession(
@@ -133,7 +161,7 @@ export default function DashboardPage() {
       toast.success(`Logged ${gaugeStartNum}% → ${gaugeEndNum}% (${formatCurrency(quickCalc.totalCost, currency)})`);
       setGaugeStart("");
       setGaugeEnd("");
-      await fetchSessions();
+      await refreshSessions();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Failed to record session";
       toast.error(msg);
@@ -144,12 +172,27 @@ export default function DashboardPage() {
 
   const handleConfirmDelete = async () => {
     if (!user || !deletingSession) return;
+    const removed = deletingSession;
     setIsDeleting(true);
     try {
-      await deleteChargingSession(user.uid, deletingSession.id);
-      setSessions((prev) => prev.filter((item) => item.id !== deletingSession.id));
-      toast.success("Charging log deleted");
+      await deleteChargingSession(user.uid, removed.id);
+      removeSessionsLocally([removed.id]);
       setDeletingSession(null);
+      toast.success("Charging log deleted", {
+        duration: 8000,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            try {
+              await restoreChargingSession(user.uid, removed);
+              await refreshSessions();
+              toast.success("Charge restored");
+            } catch {
+              toast.error("Couldn't restore that log — please re-add it manually.");
+            }
+          },
+        },
+      });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Failed to delete log";
       toast.error(msg);
@@ -254,11 +297,11 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Total Electricity & Full Cycles */}
+        {/* Total Electricity Used */}
         <Card className="border-border/70 bg-card/80 shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 p-4 sm:p-5 sm:pb-2">
             <CardTitle className="text-xs font-medium text-muted-foreground">
-              Power Drawn
+              Electricity Used
             </CardTitle>
             <div className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center text-chart-2">
               <Zap className="h-4 w-4 fill-current" />
@@ -269,8 +312,8 @@ export default function DashboardPage() {
               {formatNumber(stats.totalElectricity, 1)}{" "}
               <span className="text-sm font-normal text-muted-foreground">kWh</span>
             </div>
-            <p className="text-xs text-muted-foreground font-mono-num">
-              ~{formatNumber(stats.equivalentCycles, 1)} full cycles • {stats.totalSessions} charges
+            <p className="text-xs text-muted-foreground">
+              Across {stats.totalSessions} total {stats.totalSessions === 1 ? "charge" : "charges"}
             </p>
           </CardContent>
         </Card>
@@ -279,14 +322,14 @@ export default function DashboardPage() {
       {/* 3. Simple & Intuitive Quick Charge Card */}
       <Card className="border-primary/30 bg-primary/5 shadow-sm overflow-hidden">
         <CardHeader className="p-4 sm:p-5 pb-3 border-b border-primary/10">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="h-7 w-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center">
                 <Zap className="h-4 w-4 fill-current" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-foreground">Quick Log a Charge</CardTitle>
-                <p className="text-xs text-muted-foreground">Record today&apos;s charging session in seconds</p>
+                <CardTitle className="text-base font-bold text-foreground">Quick Log Today</CardTitle>
+                <p className="text-xs text-muted-foreground">Log today&apos;s charge in 2 taps</p>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -298,7 +341,7 @@ export default function DashboardPage() {
               </Link>
               <Link href="/add-session">
                 <Button variant="ghost" size="sm" className="text-xs text-primary gap-1 h-8">
-                  <span>Detailed Form</span>
+                  <span>Full Form</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
@@ -309,7 +352,24 @@ export default function DashboardPage() {
         <CardContent className="p-4 sm:p-5 space-y-4">
           {/* Quick Tap Presets */}
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">1. Common charging ranges:</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">1. Common charging ranges:</span>
+              {lastSession && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRepeatLast}
+                  className="h-7 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                  title={`Prefill from ${formatDate(lastSession.date.toDate())}: ${lastSession.startPercentage}% → ${lastSession.endPercentage}%`}
+                >
+                  <Repeat className="h-3.5 w-3.5" />
+                  <span>
+                    Repeat last charge ({lastSession.startPercentage}% → {lastSession.endPercentage}%)
+                  </span>
+                </Button>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-2">
               {QUICK_PRESETS.map((p) => {
                 const active = gaugeStart === String(p.s) && gaugeEnd === String(p.e);
@@ -346,9 +406,16 @@ export default function DashboardPage() {
                 max="99"
                 placeholder="e.g. 20"
                 value={gaugeStart}
-                onChange={(e) => setGaugeStart(sanitizePctInput(e.target.value, 99))}
+                onChange={(e) => {
+                  setGaugeStart(sanitizePctInput(e.target.value, 99));
+                  setQuickErrors((p) => ({ ...p, startPercentage: undefined }));
+                }}
+                aria-invalid={!!quickErrors.startPercentage}
                 className="font-mono-num font-semibold text-sm h-9 bg-background"
               />
+              {quickErrors.startPercentage && (
+                <p className="text-[11px] text-destructive">{quickErrors.startPercentage}</p>
+              )}
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground font-medium">End Battery %</label>
@@ -359,9 +426,16 @@ export default function DashboardPage() {
                 max="100"
                 placeholder="e.g. 80"
                 value={gaugeEnd}
-                onChange={(e) => setGaugeEnd(sanitizePctInput(e.target.value, 100))}
+                onChange={(e) => {
+                  setGaugeEnd(sanitizePctInput(e.target.value, 100));
+                  setQuickErrors((p) => ({ ...p, endPercentage: undefined }));
+                }}
+                aria-invalid={!!quickErrors.endPercentage}
                 className="font-mono-num font-semibold text-sm h-9 bg-background text-primary"
               />
+              {quickErrors.endPercentage && (
+                <p className="text-[11px] text-destructive">{quickErrors.endPercentage}</p>
+              )}
             </div>
           </div>
 
@@ -382,7 +456,7 @@ export default function DashboardPage() {
                 }}
                 className="h-7 text-xs font-mono-num"
               >
-                Home ({currency}{scooter?.electricityRate ?? 12}/u)
+                Home ({currency}{homeRate}/u{homeRate !== (scooter?.electricityRate ?? 12) ? " · bill rate" : ""})
               </Button>
               {presets.map((p) => {
                 const active = quickLocation === p.location && quickRate === p.rate;
@@ -453,10 +527,17 @@ export default function DashboardPage() {
           {loading ? (
             <div className="p-6 text-center text-xs text-muted-foreground">Loading recent charges...</div>
           ) : sessions.length === 0 ? (
-            <div className="p-8 text-center space-y-2">
-              <BatteryCharging className="h-10 w-10 text-muted-foreground mx-auto opacity-50" />
-              <p className="font-semibold text-sm">No charging sessions yet</p>
-              <p className="text-xs text-muted-foreground">Use the Quick Log card above to record your first charge!</p>
+            <div className="p-8 text-center space-y-2.5">
+              <BatteryCharging className="h-10 w-10 text-primary/70 mx-auto" />
+              <p className="font-semibold text-sm">Welcome! No charges logged yet</p>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                Tap a preset like <strong className="text-foreground">20% → 80%</strong> above and hit{" "}
+                <strong className="text-foreground">Save Charge</strong>, or open{" "}
+                <Link href="/calendar" className="text-primary underline underline-offset-2">
+                  Calendar Log
+                </Link>{" "}
+                to add past dates.
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-border/60">

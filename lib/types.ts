@@ -1,4 +1,5 @@
 import { Timestamp } from "firebase/firestore";
+import type { LocationType } from "./locations";
 
 // ─── Tariff Presets ──────────────────────────────────────────
 export interface TariffPreset {
@@ -14,6 +15,12 @@ export const DEFAULT_TARIFF_PRESETS: TariffPreset[] = [
   { id: "hyper", label: "Hypercharger", location: "Ola Hypercharger", rate: 18 },
 ];
 
+// ─── Charging location types ─────────────────────────────────
+// Canonical place types live in lib/locations.ts (Firebase-free so the
+// calculation engine + tests can import them at runtime). Re-exported
+// here for convenience.
+export { locationTypeOf, LOCATION_TYPES, type LocationType } from "./locations";
+
 // ─── User ────────────────────────────────────────────────────
 export interface UserProfile {
   uid: string;
@@ -26,6 +33,10 @@ export interface UserProfile {
   petrolPrice?: number;
   petrolMileage?: number;
   tariffPresets?: TariffPreset[];
+  /** Last real electricity bill amount (₹) — paired with lastBillUnits to derive the effective home rate. */
+  lastBillAmount?: number;
+  /** Last real electricity bill total units (kWh). */
+  lastBillUnits?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -109,6 +120,28 @@ export interface DashboardStats {
   totalDistance: number;
   costPerKm: number | null;
   kmPerKwh: number | null;
+}
+
+// ─── Battery Health ──────────────────────────────────────────
+export interface BatteryHealth {
+  totalSessions: number;
+  /** Full-pack equivalents charged: sum(added%) / 100. */
+  equivalentCycles: number;
+  /** Charges that ended at 100%. */
+  fullCharges: number;
+  fullChargePct: number;
+  /** Charges at a public/fast charger (key stressor for the pack). */
+  fastCharges: number;
+  fastChargePct: number;
+  publicCharges: number;
+  /** Charges that started at 15% or below (deep discharge). */
+  deepDischarges: number;
+  deepDischargePct: number;
+  averageStartPct: number;
+  averageEndPct: number;
+  /** Average % added per charge. */
+  averageDepthPct: number;
+  byLocation: { type: LocationType; sessions: number; pct: number }[];
 }
 
 // ─── Chart & Breakdown Data ──────────────────────────────────

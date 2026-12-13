@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
 import {
   addChargingSession,
   deleteChargingSession,
-  getChargingSessions,
+  restoreChargingSession,
 } from "@/lib/firestore";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
 import { calculateSession } from "@/lib/calculations";
 import { groupSessionsByDate, toDateKey } from "@/lib/calendar";
 import {
@@ -18,7 +19,7 @@ import {
   sanitizeDecimalInput,
   sanitizePctInput,
 } from "@/lib/utils";
-import { DEFAULT_TARIFF_PRESETS, type ChargingSession, type TariffPreset } from "@/lib/types";
+import { DEFAULT_TARIFF_PRESETS, LOCATION_TYPES, type ChargingSession, type TariffPreset } from "@/lib/types";
 import { ChargingCalendar } from "@/components/ev/charging-calendar";
 import { ChargePulseButton } from "@/components/shared/uiverse";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -72,10 +73,13 @@ export default function CalendarLogPage() {
   const {
     scooter,
     scooters,
-    activeFilterScooterId,
     viewAllVehicles,
     setSelectedScooterId,
     refreshScooter,
+    sessions,
+    loadingSessions: loading,
+    refreshSessions,
+    removeSessionsLocally,
   } = useScooter();
 
   const currency = userProfile?.currency || "₹";
@@ -84,8 +88,6 @@ export default function CalendarLogPage() {
       ? userProfile.tariffPresets
       : DEFAULT_TARIFF_PRESETS;
 
-  const [sessions, setSessions] = useState<ChargingSession[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState<Date>(() => createNoonDate());
 
   // Target scooter for manual log creation
@@ -111,6 +113,7 @@ export default function CalendarLogPage() {
   // Delete confirmation state
   const [deletingSession, setDeletingSession] = useState<ChargingSession | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<SessionFieldErrors>({});
 
   // Honor optional ?date=YYYY-MM-DD query param on initial load
   useEffect(() => {
@@ -133,24 +136,6 @@ export default function CalendarLogPage() {
       setRate(String(targetScooter.electricityRate));
     }
   }, [targetScooter]);
-
-  const fetchSessions = useCallback(async () => {
-    if (!user) return;
-    try {
-      setLoading(true);
-      const list = await getChargingSessions(user.uid, undefined, undefined, activeFilterScooterId);
-      setSessions(list);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to load charging calendar");
-    } finally {
-      setLoading(false);
-    }
-  }, [user, activeFilterScooterId]);
-
-  useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions]);
 
   const groupedByDate = useMemo(() => groupSessionsByDate(sessions), [sessions]);
   const selectedKey = toDateKey(selectedDate);
@@ -205,27 +190,23 @@ export default function CalendarLogPage() {
     e.preventDefault();
     if (!user || !targetScooter) return;
 
-    if (startPctNum === null || endPctNum === null) {
-      toast.error("Please enter both Start % and End %");
-      return;
-    }
-
-    if (endPctNum <= startPctNum) {
-      toast.error("Ending battery % must be higher than starting %");
-      return;
-    }
-
-    if (rateNum === null || Number.isNaN(rateNum)) {
-      toast.error("Please enter electricity rate (enter 0 for free charging)");
-      return;
-    }
-
     const sOdoNum = startOdo ? parseFloat(startOdo) : undefined;
     const eOdoNum = endOdo ? parseFloat(endOdo) : undefined;
-    if (sOdoNum !== undefined && eOdoNum !== undefined && eOdoNum < sOdoNum) {
-      toast.error("Ending odometer cannot be less than starting odometer");
+
+    const validation = validateSessionInput({
+      startPercentage: startPctNum,
+      endPercentage: endPctNum,
+      electricityRate: rateNum,
+      startOdometer: sOdoNum ?? null,
+      endOdometer: eOdoNum ?? null,
+    });
+    setFieldErrors(validation.errors);
+    if (!validation.valid) {
+      const msg = firstValidationError(validation);
+      if (msg) toast.error(msg);
       return;
     }
+    if (startPctNum === null || endPctNum === null || rateNum === null) return;
 
     setSubmitting(true);
     try {
@@ -252,7 +233,7 @@ export default function CalendarLogPage() {
       setStartOdo("");
       setEndOdo("");
       setNotes("");
-      await Promise.all([fetchSessions(), refreshScooter()]);
+      await Promise.all([refreshSessions(), refreshScooter()]);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save charging log";
       toast.error(msg);
@@ -263,12 +244,27 @@ export default function CalendarLogPage() {
 
   const handleConfirmDelete = async () => {
     if (!user || !deletingSession) return;
+    const removed = deletingSession;
     setIsDeleting(true);
     try {
-      await deleteChargingSession(user.uid, deletingSession.id);
-      setSessions((prev) => prev.filter((item) => item.id !== deletingSession.id));
-      toast.success("Charging log removed");
+      await deleteChargingSession(user.uid, removed.id);
+      removeSessionsLocally([removed.id]);
       setDeletingSession(null);
+      toast.success("Charging log removed", {
+        duration: 8000,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            try {
+              await restoreChargingSession(user.uid, removed);
+              await refreshSessions();
+              toast.success("Charge restored");
+            } catch {
+              toast.error("Couldn't restore that log — please re-add it manually.");
+            }
+          },
+        },
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to delete log";
       toast.error(msg);
@@ -489,10 +485,17 @@ export default function CalendarLogPage() {
                       max="99"
                       placeholder="e.g. 20"
                       value={startPct}
-                      onChange={(e) => setStartPct(sanitizePctInput(e.target.value, 99))}
+                      onChange={(e) => {
+                        setStartPct(sanitizePctInput(e.target.value, 99));
+                        setFieldErrors((p) => ({ ...p, startPercentage: undefined }));
+                      }}
+                      aria-invalid={!!fieldErrors.startPercentage}
                       className="h-9 bg-background font-mono-num font-semibold"
                       required
                     />
+                    {fieldErrors.startPercentage && (
+                      <p className="text-[11px] text-destructive">{fieldErrors.startPercentage}</p>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="cal-end-pct" className="text-xs">
@@ -506,10 +509,17 @@ export default function CalendarLogPage() {
                       max="100"
                       placeholder="e.g. 80"
                       value={endPct}
-                      onChange={(e) => setEndPct(sanitizePctInput(e.target.value, 100))}
+                      onChange={(e) => {
+                        setEndPct(sanitizePctInput(e.target.value, 100));
+                        setFieldErrors((p) => ({ ...p, endPercentage: undefined }));
+                      }}
+                      aria-invalid={!!fieldErrors.endPercentage}
                       className="h-9 bg-background font-mono-num font-semibold text-primary"
                       required
                     />
+                    {fieldErrors.endPercentage && (
+                      <p className="text-[11px] text-destructive">{fieldErrors.endPercentage}</p>
+                    )}
                   </div>
                 </div>
 
@@ -519,6 +529,20 @@ export default function CalendarLogPage() {
                     <MapPin className="h-3.5 w-3.5 text-primary" />
                     Location &amp; Tariff
                   </Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {LOCATION_TYPES.map((t) => (
+                      <Button
+                        key={t}
+                        type="button"
+                        size="sm"
+                        variant={location.toLowerCase() === t.toLowerCase() ? "default" : "outline"}
+                        onClick={() => setLocation(t)}
+                        className="h-7 px-2.5 text-xs ios-touch"
+                      >
+                        {t}
+                      </Button>
+                    ))}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {presets.map((p) => {
                       const active =
