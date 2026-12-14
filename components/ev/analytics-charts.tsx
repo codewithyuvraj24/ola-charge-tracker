@@ -8,7 +8,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { formatCurrency, formatNumber } from "@/lib/utils";
-import type { MonthlyData } from "@/lib/types";
+import type { MonthlyData } from "@/lib/ev/types";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 const monthlyChartConfig = {

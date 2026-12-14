@@ -10,8 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "./auth-provider";
-import { getChargingSessions, getScooters } from "@/lib/firestore";
-import type { ChargingSession, Scooter } from "@/lib/types";
+import { getChargingSessions, getScooters } from "@/lib/firebase/firestore";
+import type { ChargingSession, Scooter } from "@/lib/ev/types";
 
 interface ScooterContextType {
   scooter: Scooter | null;

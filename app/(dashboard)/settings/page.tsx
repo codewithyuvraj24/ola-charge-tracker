@@ -11,14 +11,14 @@ import {
   updateScooter,
   updateUserProfile,
   deleteAllUserData,
-} from "@/lib/firestore";
-import { auth } from "@/lib/firebase";
+} from "@/lib/firebase/firestore";
+import { auth } from "@/lib/firebase/client";
 import {
   STATE_TARIFF_PRESETS,
   effectiveRateFromBill,
   slabEnergyCost,
   averageRateForSlab,
-} from "@/lib/tariff";
+} from "@/lib/ev/tariff";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,7 +34,7 @@ import {
   SCOOTER_MODELS,
   type ScooterFormData,
   type TariffPreset,
-} from "@/lib/types";
+} from "@/lib/ev/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

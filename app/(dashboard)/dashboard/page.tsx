@@ -8,12 +8,12 @@ import {
   addChargingSession,
   deleteChargingSession,
   restoreChargingSession,
-} from "@/lib/firestore";
-import { computeDashboardStats, calculateSession, effectiveHomeRate } from "@/lib/calculations";
-import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
+} from "@/lib/firebase/firestore";
+import { computeDashboardStats, calculateSession, effectiveHomeRate } from "@/lib/ev/calculations";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/ev/validation";
 import { formatCurrency, formatNumber, formatDate, sanitizePctInput } from "@/lib/utils";
-import type { ChargingSession, TariffPreset } from "@/lib/types";
-import { DEFAULT_TARIFF_PRESETS } from "@/lib/types";
+import type { ChargingSession, TariffPreset } from "@/lib/ev/types";
+import { DEFAULT_TARIFF_PRESETS } from "@/lib/ev/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -242,7 +242,7 @@ export default function DashboardPage() {
       </div>
 
       {/* 2. Key Summary Cards (Clean 3-metric layout) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
         {/* Month Spend & Budget */}
         <Card className="border-border/70 bg-card/80 shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 p-4 sm:p-5 sm:pb-2">
@@ -254,7 +254,7 @@ export default function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0 space-y-2">
-            <div className="text-2xl font-bold font-mono-num text-foreground">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-foreground">
               {formatCurrency(monthSpend, currency)}
             </div>
             {monthlyBudget && monthlyBudget > 0 ? (
@@ -284,7 +284,7 @@ export default function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0 space-y-1">
-            <div className="text-2xl font-bold font-mono-num text-foreground">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-foreground">
               {stats.costPerKm !== null ? `${formatCurrency(stats.costPerKm, currency)}/km` : "—"}
             </div>
             <p className="text-xs text-muted-foreground">
@@ -308,7 +308,7 @@ export default function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0 space-y-1">
-            <div className="text-2xl font-bold font-mono-num text-foreground">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-foreground">
               {formatNumber(stats.totalElectricity, 1)}{" "}
               <span className="text-sm font-normal text-muted-foreground">kWh</span>
             </div>
@@ -360,7 +360,7 @@ export default function DashboardPage() {
                   variant="outline"
                   size="sm"
                   onClick={handleRepeatLast}
-                  className="h-7 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                  className="h-9 sm:h-7 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
                   title={`Prefill from ${formatDate(lastSession.date.toDate())}: ${lastSession.startPercentage}% → ${lastSession.endPercentage}%`}
                 >
                   <Repeat className="h-3.5 w-3.5" />
@@ -381,7 +381,7 @@ export default function DashboardPage() {
                       setGaugeStart(String(p.s));
                       setGaugeEnd(String(p.e));
                     }}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${
+                    className={`p-3 sm:p-2.5 min-h-[52px] sm:min-h-0 rounded-lg border text-left transition-all ${
                       active
                         ? "border-primary bg-primary/15 text-primary font-semibold shadow-sm"
                         : "border-border bg-card/60 hover:bg-card text-foreground"
@@ -411,7 +411,7 @@ export default function DashboardPage() {
                   setQuickErrors((p) => ({ ...p, startPercentage: undefined }));
                 }}
                 aria-invalid={!!quickErrors.startPercentage}
-                className="font-mono-num font-semibold text-sm h-9 bg-background"
+                className="font-mono-num font-semibold text-base sm:text-sm h-12 sm:h-9 bg-background"
               />
               {quickErrors.startPercentage && (
                 <p className="text-[11px] text-destructive">{quickErrors.startPercentage}</p>
@@ -431,7 +431,7 @@ export default function DashboardPage() {
                   setQuickErrors((p) => ({ ...p, endPercentage: undefined }));
                 }}
                 aria-invalid={!!quickErrors.endPercentage}
-                className="font-mono-num font-semibold text-sm h-9 bg-background text-primary"
+                className="font-mono-num font-semibold text-base sm:text-sm h-12 sm:h-9 bg-background text-primary"
               />
               {quickErrors.endPercentage && (
                 <p className="text-[11px] text-destructive">{quickErrors.endPercentage}</p>
@@ -454,7 +454,7 @@ export default function DashboardPage() {
                   setQuickLocation("Home");
                   setQuickRate(null);
                 }}
-                className="h-7 text-xs font-mono-num"
+                className="h-10 sm:h-7 text-xs font-mono-num px-3.5"
               >
                 Home ({currency}{homeRate}/u{homeRate !== (scooter?.electricityRate ?? 12) ? " · bill rate" : ""})
               </Button>
@@ -470,7 +470,7 @@ export default function DashboardPage() {
                       setQuickLocation(p.location);
                       setQuickRate(p.rate);
                     }}
-                    className="h-7 text-xs font-mono-num"
+                    className="h-10 sm:h-7 text-xs font-mono-num px-3.5"
                   >
                     {p.label} ({p.rate === 0 ? "Free" : `${currency}${p.rate}/u`})
                   </Button>
@@ -499,7 +499,7 @@ export default function DashboardPage() {
               type="button"
               disabled={!quickCalc || loggingQuick}
               onClick={handleQuickLog}
-              className="gap-2 font-semibold shadow-sm w-full sm:w-auto"
+              className="gap-2 font-semibold h-12 sm:h-10 w-full sm:w-auto"
             >
               <Zap className="h-4 w-4 fill-current" />
               <span>{loggingQuick ? "Saving..." : "Save Charge"}</span>

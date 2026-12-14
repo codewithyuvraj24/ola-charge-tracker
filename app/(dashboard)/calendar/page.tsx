@@ -7,10 +7,10 @@ import {
   addChargingSession,
   deleteChargingSession,
   restoreChargingSession,
-} from "@/lib/firestore";
-import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
-import { calculateSession } from "@/lib/calculations";
-import { groupSessionsByDate, toDateKey } from "@/lib/calendar";
+} from "@/lib/firebase/firestore";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/ev/validation";
+import { calculateSession } from "@/lib/ev/calculations";
+import { groupSessionsByDate, toDateKey } from "@/lib/ev/calendar";
 import {
   formatCurrency,
   formatDateShort,
@@ -19,7 +19,7 @@ import {
   sanitizeDecimalInput,
   sanitizePctInput,
 } from "@/lib/utils";
-import { DEFAULT_TARIFF_PRESETS, LOCATION_TYPES, type ChargingSession, type TariffPreset } from "@/lib/types";
+import { DEFAULT_TARIFF_PRESETS, LOCATION_TYPES, type ChargingSession, type TariffPreset } from "@/lib/ev/types";
 import { ChargingCalendar } from "@/components/ev/charging-calendar";
 import { ChargePulseButton } from "@/components/shared/uiverse";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -463,7 +463,7 @@ export default function CalendarLogPage() {
                           setStartPct(String(p.s));
                           setEndPct(String(p.e));
                         }}
-                        className="h-8 text-xs font-mono-num"
+                        className="h-10 sm:h-8 text-xs font-mono-num px-3"
                       >
                         {p.label}
                       </Button>
@@ -537,7 +537,7 @@ export default function CalendarLogPage() {
                         size="sm"
                         variant={location.toLowerCase() === t.toLowerCase() ? "default" : "outline"}
                         onClick={() => setLocation(t)}
-                        className="h-7 px-2.5 text-xs ios-touch"
+                        className="h-10 sm:h-7 px-3 text-xs ios-touch"
                       >
                         {t}
                       </Button>

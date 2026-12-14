@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { useScooter } from "@/providers/scooter-provider";
-import { addChargingSession } from "@/lib/firestore";
-import { calculateSession, effectiveHomeRate } from "@/lib/calculations";
+import { addChargingSession } from "@/lib/firebase/firestore";
+import { calculateSession, effectiveHomeRate } from "@/lib/ev/calculations";
 import {
   formatCurrency,
   formatDate,
@@ -16,8 +16,8 @@ import {
   sanitizePctInput,
   toLocalDateInputValue,
 } from "@/lib/utils";
-import { DEFAULT_TARIFF_PRESETS, LOCATION_TYPES } from "@/lib/types";
-import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
+import { DEFAULT_TARIFF_PRESETS, LOCATION_TYPES } from "@/lib/ev/types";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/ev/validation";
 import { ChargingCalendar } from "@/components/ev/charging-calendar";
 import { ChargePulseButton } from "@/components/shared/uiverse";
 import { Button } from "@/components/ui/button";
@@ -307,7 +307,7 @@ export default function AddSessionPage() {
                     setFieldErrors((p) => ({ ...p, startPercentage: undefined }));
                   }}
                   aria-invalid={!!fieldErrors.startPercentage}
-                  className="font-mono-num font-semibold"
+                  className="font-mono-num font-semibold h-12 sm:h-10 text-base sm:text-sm"
                   required
                 />
                 {fieldErrors.startPercentage && (
@@ -332,7 +332,7 @@ export default function AddSessionPage() {
                     setFieldErrors((p) => ({ ...p, endPercentage: undefined }));
                   }}
                   aria-invalid={!!fieldErrors.endPercentage}
-                  className="font-mono-num font-semibold text-primary"
+                  className="font-mono-num font-semibold text-primary h-12 sm:h-10 text-base sm:text-sm"
                   required
                 />
                 {fieldErrors.endPercentage && (
@@ -364,7 +364,7 @@ export default function AddSessionPage() {
                   size="sm"
                   variant={location.toLowerCase() === t.toLowerCase() ? "default" : "outline"}
                   onClick={() => setLocation(t)}
-                  className="h-8 px-2.5 text-xs ios-touch"
+                  className="h-10 sm:h-8 px-3 text-xs ios-touch"
                 >
                   {t}
                 </Button>
@@ -386,7 +386,7 @@ export default function AddSessionPage() {
                       setLocation(p.location);
                       setRate(String(p.rate));
                     }}
-                    className="h-8 px-2.5 text-xs ios-touch"
+                    className="h-10 sm:h-8 px-3 text-xs ios-touch"
                   >
                     <span>{p.label}</span>
                     <span className="ml-1.5 font-mono-num opacity-80">
@@ -514,13 +514,14 @@ export default function AddSessionPage() {
           </span>
         </div>
 
-        <ChargePulseButton
-          type="submit"
-          size="lg"
-          loading={submitting}
-          disabled={!calc}
-          className="w-full"
-        >
+        <div className="sticky bottom-[76px] md:static bg-background/95 py-2 -mx-1 px-1 z-20">
+          <ChargePulseButton
+            type="submit"
+            size="lg"
+            loading={submitting}
+            disabled={!calc}
+            className="w-full h-14 sm:h-12 text-base"
+          >
           {submitting ? (
             <span>Saving Session...</span>
           ) : (
@@ -529,7 +530,8 @@ export default function AddSessionPage() {
               <span>Save Charging Record</span>
             </>
           )}
-        </ChargePulseButton>
+          </ChargePulseButton>
+        </div>
       </form>
 
       {/* Calendar Picker Modal */}

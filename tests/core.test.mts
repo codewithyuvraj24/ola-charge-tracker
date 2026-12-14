@@ -9,16 +9,16 @@ import {
   computeEvVsPetrolSavings,
   computeBatteryHealth,
   effectiveHomeRate,
-} from "../lib/calculations.ts";
-import { validateSessionInput, firstValidationError } from "../lib/validation.ts";
+} from "../lib/ev/calculations.ts";
+import { validateSessionInput, firstValidationError } from "../lib/ev/validation.ts";
 import {
   effectiveRateFromBill,
   slabEnergyCost,
   averageRateForSlab,
   marginalRateForSlab,
   STATE_TARIFF_PRESETS,
-} from "../lib/tariff.ts";
-import { locationTypeOf } from "../lib/locations.ts";
+} from "../lib/ev/tariff.ts";
+import { locationTypeOf } from "../lib/ev/locations.ts";
 import {
   toLocalDateInputValue,
   parseLocalDateInput,
@@ -26,10 +26,9 @@ import {
   sanitizePctInput,
   sanitizeDecimalInput,
 } from "../lib/utils.ts";
-import { buildChargingCsv, parseChargingCsv } from "../lib/csv.ts";
-import { scooterSchema, sessionSchema } from "../lib/validations.ts";
-import { getCalendarGridDays, groupSessionsByDate, getMonthTotals } from "../lib/calendar.ts";
-import type { ChargingSession } from "../lib/types.ts";
+import { buildChargingCsv, parseChargingCsv } from "../lib/ev/csv.ts";
+import { getCalendarGridDays, groupSessionsByDate, getMonthTotals } from "../lib/ev/calendar.ts";
+import type { ChargingSession } from "../lib/ev/types.ts";
 
 function fakeTimestamp(date: Date) {
   return {
@@ -160,36 +159,6 @@ describe("date helpers & currency formatting", () => {
   it("formats custom currencies cleanly", () => {
     assert.equal(formatCurrency(12.5, "$"), "$12.50");
     assert.equal(formatCurrency(42.67, "₹"), "₹42.67");
-  });
-});
-
-describe("validation schemas", () => {
-  it("allows 0 electricity rate for free public/office charging", () => {
-    const valid = sessionSchema.safeParse({
-      date: new Date(),
-      startPercentage: 20,
-      endPercentage: 80,
-      electricityRate: 0,
-      location: "Office",
-    });
-    assert.equal(valid.success, true);
-
-    const badPct = sessionSchema.safeParse({
-      date: new Date(),
-      startPercentage: 80,
-      endPercentage: 40,
-      electricityRate: 12,
-    });
-    assert.equal(badPct.success, false);
-
-    const validScooter = scooterSchema.safeParse({
-      name: "Ola S1 Pro",
-      model: "Ola S1 Pro Gen 2",
-      batteryCapacity: 4,
-      electricityRate: 12,
-      chargingLoss: 10,
-    });
-    assert.equal(validScooter.success, true);
   });
 });
 

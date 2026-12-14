@@ -11,9 +11,9 @@ import {
   computeLocationData,
   computeEvVsPetrolSavings,
   computeBatteryHealth,
-} from "@/lib/calculations";
+} from "@/lib/ev/calculations";
 import { formatCurrency, formatNumber, getDateRange } from "@/lib/utils";
-import type { DateFilter } from "@/lib/types";
+import type { DateFilter } from "@/lib/ev/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -138,7 +138,7 @@ export default function AnalyticsPage() {
             <Wallet className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <div className="text-2xl font-bold font-mono-num">
+            <div className="text-xl sm:text-2xl font-bold font-mono-num">
               {formatCurrency(stats.totalExpenditure, currency)}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -155,7 +155,7 @@ export default function AnalyticsPage() {
             <Zap className="h-4 w-4 text-chart-2" />
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <div className="text-2xl font-bold font-mono-num">
+            <div className="text-xl sm:text-2xl font-bold font-mono-num">
               {formatNumber(stats.totalElectricity, 1)}{" "}
               <span className="text-sm font-normal text-muted-foreground">kWh</span>
             </div>
@@ -173,7 +173,7 @@ export default function AnalyticsPage() {
             <Flame className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <div className="text-2xl font-bold font-mono-num text-primary">
+            <div className="text-xl sm:text-2xl font-bold font-mono-num text-primary">
               {savings.hasDistance ? formatCurrency(savings.netSavings, currency) : "—"}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -374,7 +374,7 @@ export default function AnalyticsPage() {
                     <RefreshCw className="h-4 w-4 text-primary" />
                   </CardHeader>
                   <CardContent className="p-4 pt-0">
-                    <div className="text-2xl font-bold font-mono-num">
+                    <div className="text-xl sm:text-2xl font-bold font-mono-num">
                       {formatNumber(battery.equivalentCycles, 1)}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
@@ -392,7 +392,7 @@ export default function AnalyticsPage() {
                     <BatteryCharging className="h-4 w-4 text-primary" />
                   </CardHeader>
                   <CardContent className="p-4 pt-0">
-                    <div className="text-2xl font-bold font-mono-num">
+                    <div className="text-xl sm:text-2xl font-bold font-mono-num">
                       {battery.fullCharges}
                       <span className="text-sm font-normal text-muted-foreground">
                         {" "}
@@ -413,7 +413,7 @@ export default function AnalyticsPage() {
                     <Zap className="h-4 w-4 text-chart-2" />
                   </CardHeader>
                   <CardContent className="p-4 pt-0">
-                    <div className="text-2xl font-bold font-mono-num">
+                    <div className="text-xl sm:text-2xl font-bold font-mono-num">
                       {battery.fastCharges}
                       <span className="text-sm font-normal text-muted-foreground">
                         {" "}
@@ -434,7 +434,7 @@ export default function AnalyticsPage() {
                     <Gauge className="h-4 w-4 text-primary" />
                   </CardHeader>
                   <CardContent className="p-4 pt-0">
-                    <div className="text-2xl font-bold font-mono-num">
+                    <div className="text-xl sm:text-2xl font-bold font-mono-num">
                       {battery.deepDischarges}
                       <span className="text-sm font-normal text-muted-foreground">
                         {" "}

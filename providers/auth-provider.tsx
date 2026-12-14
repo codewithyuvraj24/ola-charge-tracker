@@ -21,8 +21,8 @@ import {
   type User,
 } from "firebase/auth";
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
-import type { UserProfile } from "@/lib/types";
+import { auth, db } from "@/lib/firebase/client";
+import type { UserProfile } from "@/lib/ev/types";
 
 interface AuthContextType {
   user: User | null;

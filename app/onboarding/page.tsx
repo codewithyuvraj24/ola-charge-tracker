@@ -3,8 +3,8 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
-import { completeOnboarding } from "@/lib/firestore";
-import { SCOOTER_MODELS, DEFAULT_SCOOTER, type ScooterFormData } from "@/lib/types";
+import { completeOnboarding } from "@/lib/firebase/firestore";
+import { SCOOTER_MODELS, DEFAULT_SCOOTER, type ScooterFormData } from "@/lib/ev/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

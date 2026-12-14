@@ -74,28 +74,3 @@ export function BatteryChargeLoader({
     </div>
   );
 }
-
-/**
- * Uiverse-inspired live telemetry beacon pill.
- */
-export function LiveStatusPill({
-  label,
-  className,
-}: {
-  label: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground",
-        className
-      )}
-    >
-      <span className="relative flex h-2 w-2">
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-      </span>
-      <span>{label}</span>
-    </div>
-  );
-}

@@ -51,11 +51,12 @@ const NAV_ITEMS = [
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
+// 4 items max on the bottom bar — History lives in the profile sheet
+// (and is linked from the dashboard's "View all").
 const MOBILE_NAV = [
   { label: "Home", href: "/dashboard", icon: LayoutDashboard },
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Add", href: "/add-session", icon: Plus, isPrimary: true },
-  { label: "History", href: "/history", icon: History },
   { label: "Insights", href: "/analytics", icon: TrendingUp },
 ];
 
@@ -109,7 +110,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="min-h-screen bg-background flex flex-col md:flex-row pb-24 md:pb-0">
+      <div className="min-h-screen bg-background flex flex-col md:flex-row pb-20 md:pb-0">
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex flex-col w-60 border-r border-border bg-background p-4 sticky top-0 h-screen">
           {/* Brand */}
@@ -290,25 +291,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
           </Link>
 
-          <div className="flex items-center gap-2">
-            {scooter && (
-              <Badge variant="outline" className="font-mono-num text-[10px]">
-                {scooter.batteryCapacity} kWh
-              </Badge>
-            )}
-
+          <div className="flex items-center gap-1">
             <Link
               href="/settings"
               aria-label="Settings"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 ios-touch"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 ios-touch"
             >
-              <Settings className="h-4 w-4" />
+              <Settings className="h-5 w-5" />
             </Link>
 
             <Sheet>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full ios-touch">
-                  <Avatar className="h-7 w-7">
+                <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full ios-touch">
+                  <Avatar className="h-8 w-8">
                     <AvatarFallback className="bg-primary/15 text-primary text-[11px] font-semibold">
                       {initials}
                     </AvatarFallback>
@@ -374,7 +369,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <div className="space-y-2">
                     <Button
                       variant="outline"
-                      className="w-full justify-start gap-2"
+                      className="w-full justify-start gap-2 h-11"
+                      onClick={() => router.push("/history")}
+                    >
+                      <History className="h-4 w-4 text-primary" />
+                      <span>Charging History</span>
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start gap-2 h-11"
                       onClick={cycleTheme}
                     >
                       <Palette className="h-4 w-4 text-primary" />
@@ -383,7 +387,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
                     <Button
                       variant="outline"
-                      className="w-full justify-start gap-2"
+                      className="w-full justify-start gap-2 h-11"
                       onClick={() => router.push("/settings")}
                     >
                       <Settings className="h-4 w-4" />
@@ -412,7 +416,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto">
-          <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8">{children}</div>
+          <div className="max-w-5xl mx-auto px-3.5 py-4 sm:p-6 lg:p-8">{children}</div>
         </main>
 
         {/* Mobile Bottom Navigation — flat bar, edge to edge */}

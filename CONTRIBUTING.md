@@ -17,7 +17,7 @@ npm run dev
 
 - **Components**: Place standard `shadcn/ui` primitives in `components/ui/`, EV domain widgets in `components/ev/`, and shared UI components in `components/shared/`.
 - **State & Context**: Keep React Context providers inside `providers/`.
-- **Business Logic**: Keep pure calculations, validation schemas, CSV helpers, and Firebase helpers inside `lib/`.
+- **Business Logic**: Keep pure EV calculations, validation, tariff, calendar, and CSV helpers inside `lib/ev/`, Firebase SDK/Firestore helpers inside `lib/firebase/`, and shared utilities in `lib/utils.ts` and `lib/site.ts`.
 - **Styling**: Use semantic Tailwind + CSS variables defined in `app/globals.css` so all 5 built-in themes work consistently.
 
 ## Before Opening a Pull Request

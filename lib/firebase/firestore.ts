@@ -13,9 +13,9 @@ import {
   Timestamp,
   writeBatch,
 } from "firebase/firestore";
-import { db } from "./firebase";
-import type { Scooter, ChargingSession, ScooterFormData, SessionFormData, UserProfile } from "./types";
-import { calculateSession } from "./calculations";
+import { db } from "./client";
+import type { Scooter, ChargingSession, ScooterFormData, SessionFormData, UserProfile } from "../ev/types";
+import { calculateSession } from "../ev/calculations";
 
 // ─── User Profile ────────────────────────────────────────────
 

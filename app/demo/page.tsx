@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { calculateSession, computeBatteryHealth, computeDashboardStats } from "@/lib/calculations";
+import { calculateSession, computeBatteryHealth, computeDashboardStats } from "@/lib/ev/calculations";
 import { formatCurrency, formatNumber, formatDate } from "@/lib/utils";
 import { ChargePulseButton } from "@/components/shared/uiverse";
 import { Button } from "@/components/ui/button";

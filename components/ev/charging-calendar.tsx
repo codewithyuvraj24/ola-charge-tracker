@@ -10,8 +10,8 @@ import {
   getMonthTotals,
   groupSessionsByDate,
   toDateKey,
-} from "@/lib/calendar";
-import type { ChargingSession } from "@/lib/types";
+} from "@/lib/ev/calendar";
+import type { ChargingSession } from "@/lib/ev/types";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 

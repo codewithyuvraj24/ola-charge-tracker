@@ -10,8 +10,8 @@ import {
   updateChargingSession,
   importChargingSessions,
   restoreChargingSession,
-} from "@/lib/firestore";
-import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/validation";
+} from "@/lib/firebase/firestore";
+import { validateSessionInput, firstValidationError, type SessionFieldErrors } from "@/lib/ev/validation";
 import {
   formatCurrency,
   formatNumber,
@@ -21,8 +21,8 @@ import {
   sanitizeDecimalInput,
   sanitizePctInput,
 } from "@/lib/utils";
-import { downloadChargingCsv, exportChargingExcel, parseChargingCsv } from "@/lib/csv";
-import type { ChargingSession, SessionFormData } from "@/lib/types";
+import { downloadChargingCsv, exportChargingExcel, parseChargingCsv } from "@/lib/ev/csv";
+import type { ChargingSession, SessionFormData } from "@/lib/ev/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -718,7 +718,7 @@ export default function HistoryPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs px-2"
+                          className="h-10 text-xs px-3"
                           onClick={() => handleOpenEdit(s)}
                         >
                           <Edit2 className="h-3 w-3 mr-1" />
@@ -727,7 +727,7 @@ export default function HistoryPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs px-2 text-destructive hover:bg-destructive/10"
+                          className="h-10 text-xs px-3 text-destructive hover:bg-destructive/10"
                           onClick={() => setDeletingId(s.id)}
                         >
                           <Trash2 className="h-3 w-3 mr-1" />
